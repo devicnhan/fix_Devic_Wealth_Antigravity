@@ -20,7 +20,9 @@ export async function onRequestPost(context) {
     if (providerId === 'gemini') {
       const key = apiKey || env.GEMINI_API_KEY || '';
       if (!key) return new Response(JSON.stringify({ ok: false, error: 'Thiếu Gemini API key' }), { status: 400 });
-      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(key)}`);
+      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(key)}`, {
+        signal: AbortSignal.timeout(8000)
+      });
       const j = await resp.json().catch(() => ({}));
       if (!resp.ok) return new Response(JSON.stringify({ ok: false, error: j.error?.message || 'Lỗi Gemini' }), { status: resp.status });
       const models = (j.models || [])
@@ -38,7 +40,8 @@ export async function onRequestPost(context) {
         headers: {
           'x-api-key': key,
           'anthropic-version': '2023-06-01'
-        }
+        },
+        signal: AbortSignal.timeout(8000)
       });
       const j = await resp.json().catch(() => ({}));
       if (!resp.ok) return new Response(JSON.stringify({ ok: false, error: j.error?.message || 'Lỗi Anthropic' }), { status: resp.status });
@@ -82,7 +85,8 @@ export async function onRequestPost(context) {
         'HTTP-Referer': 'https://devic.wealth',
         'X-Title': 'DEVIC Wealth AI',
         'User-Agent': 'DEVIC-Wealth/1.0'
-      }
+      },
+      signal: AbortSignal.timeout(7000)
     });
     const j = await resp.json().catch(() => ({}));
     if (!resp.ok) return new Response(JSON.stringify({ ok: false, error: j.error?.message || 'HTTP ' + resp.status }), { status: resp.status });

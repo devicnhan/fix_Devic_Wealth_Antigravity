@@ -103,7 +103,10 @@ export function initPwaLifecycle(onToast?: (msg: string, type?: 'success' | 'err
         },
         onOfflineReady() {
           const badge = document.getElementById('pwa-offline-ready-pill');
-          if (badge) badge.classList.remove('hidden');
+          if (badge) {
+            badge.classList.remove('hidden');
+            badge.classList.add('inline-flex');
+          }
         },
         onRegisterError(err) {
           console.info('SW registration skipped/error:', err);

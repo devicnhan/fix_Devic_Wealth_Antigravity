@@ -61,9 +61,9 @@ export async function onRequestPost(context) {
 
     const DEFAULT_MODELS = {
       deepseek: 'deepseek-chat',
-      groq: 'llama-3.3-70b-versatile',
-      cerebras: 'llama-3.3-70b',
-      openrouter: 'google/gemini-2.0-flash-exp:free',
+      groq: 'llama-3.1-8b-instant',
+      cerebras: 'llama3.1-8b',
+      openrouter: 'openrouter/free',
       mistral: 'mistral-small-latest',
       openai: 'gpt-4o-mini',
       nvidia: 'meta/llama-3.3-70b-instruct',
@@ -169,7 +169,7 @@ export async function onRequestPost(context) {
     }
 
     // Helper: Call Gemini
-    async function callGemini(apiKey, model = 'gemini-2.5-flash') {
+    async function callGemini(apiKey, model = 'gemini-2.5-flash-lite') {
       const geminiBody = {};
       if (systemInstruction) {
         geminiBody.systemInstruction = { parts: [{ text: systemInstruction }] };
@@ -181,23 +181,33 @@ export async function onRequestPost(context) {
       if (useSearch) {
         geminiBody.tools = [{ googleSearch: {} }];
       }
-
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const resp = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(geminiBody)
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        throw new Error(`Gemini: ${data.error?.message || 'HTTP ' + resp.status}`);
+      if (body?.responseMimeType) {
+        geminiBody.generationConfig = { responseMimeType: String(body.responseMimeType) };
       }
-      const candidate = data.candidates?.[0];
-      const text = candidate?.content?.parts?.[0]?.text || '';
-      if (!text) throw new Error('Gemini: phản hồi rỗng');
-      const chunks = candidate?.groundingMetadata?.groundingChunks || [];
-      const sources = chunks.map(c => ({ uri: c?.web?.uri || '', title: c?.web?.title || '' })).filter(s => s.uri && s.title);
-      return { ok: true, text, sources, engine: `Gemini Cloudflare (${model})` };
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 35000);
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(geminiBody),
+          signal: controller.signal
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          throw new Error(`Gemini: ${data.error?.message || 'HTTP ' + resp.status}`);
+        }
+        const candidate = data.candidates?.[0];
+        const text = (candidate?.content?.parts || []).map(p => p.text || '').filter(Boolean).join('\n');
+        if (!text) throw new Error('Gemini: phản hồi rỗng');
+        const chunks = candidate?.groundingMetadata?.groundingChunks || [];
+        const sources = chunks.map(c => ({ uri: c?.web?.uri || '', title: c?.web?.title || '' })).filter(s => s.uri && s.title);
+        return { ok: true, text, sources, engine: `Gemini Cloudflare (${model})` };
+      } finally {
+        clearTimeout(timer);
+      }
     }
 
     // 1. SPECIFIC PROVIDER REQUESTED
@@ -207,7 +217,7 @@ export async function onRequestPost(context) {
         if (!key) {
           return new Response(JSON.stringify({ ok: false, error: 'Chưa có Gemini API key' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
         }
-        const model = modelOverride || 'gemini-2.5-flash';
+        const model = modelOverride || 'gemini-2.5-flash-lite';
         const res = await callGemini(key, model);
         return new Response(JSON.stringify(res), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
@@ -244,7 +254,7 @@ export async function onRequestPost(context) {
 
     if (clientApiKey) {
       try {
-        const res = await callGemini(clientApiKey, modelOverride || 'gemini-2.5-flash');
+        const res = await callGemini(clientApiKey, modelOverride || 'gemini-2.5-flash-lite');
         return new Response(JSON.stringify(res), { status: 200, headers: { 'Content-Type': 'application/json' } });
       } catch (gemErr) {
         lastError = gemErr;

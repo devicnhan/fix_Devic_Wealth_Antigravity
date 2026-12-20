@@ -107,6 +107,8 @@ export interface DevicAppData {
     model: string;
     key: string;
     primary?: string;
+    useSearch?: boolean;
+    speedMode?: 'priority' | 'fastest';
     backupToSheet?: boolean;
     others?: Record<string, {key?: string; base?: string; model?: string}>;
   };

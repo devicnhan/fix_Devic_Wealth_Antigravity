@@ -13,7 +13,7 @@ const __dirname = path.dirname(__filename);
 const isProd = process.env.NODE_ENV === 'production';
 const PORT = isProd ? Number(process.env.PORT) || 3000 : 3000;
 
-const GEMINI_FALLBACK_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-4-neon'] as const;
+const GEMINI_FALLBACK_MODELS = ['gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'] as const;
 
 interface ThirdPartyProvider {
   id: string;
@@ -291,8 +291,9 @@ function getGeminiClientOrNull(clientApiKey?: string): GoogleGenAI | null {
 
 function formatAiError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
-  if (/429|RESOURCE_EXHAUSTED|quota/i.test(raw)) {
-    return 'API Gemini mặc định đã chạm giới hạn lượt gọi/token (429 / Quota). Hãy thêm API bên thứ 3 (OpenRouter, DeepSeek, OpenAI, Groq, Anthropic...) vào Secrets của dự án để hệ thống tự động dự phòng.';
+  const looksLikeOtherProvider = /(OpenRouter|DeepSeek|OpenAI|Groq|Cerebras|Mistral|Anthropic|xAI|NVIDIA|Together|NAS|Custom)\b/i.test(raw);
+  if (/429|RESOURCE_EXHAUSTED|quota/i.test(raw) && !looksLikeOtherProvider) {
+    return 'API Gemini mặc định đã chạm giới hạn lượt gọi/token (429 / Quota). Hãy thêm hoặc chọn AI dự phòng (xAI, NVIDIA NIM, Cerebras, OpenRouter...) để hệ thống tự động dự phòng.';
   }
   return raw;
 }
@@ -587,10 +588,13 @@ async function discoverProviderCandidateModels(provider: ThirdPartyProvider): Pr
 
       const nonChat = /embed|whisper|tts|guard|moderation|image|rerank|audio|dall|transcribe|safety|reward|ocr|vision-preview/i;
       let filtered = rawIds.filter((id) => !nonChat.test(id));
+      if (provider.id === 'openrouter' && (!provider.modelExplicitlySet || /:free$|^openrouter\/free$/i.test(provider.model))) {
+        const freeOnly = filtered.filter((id) => /:free$|^openrouter\/free$/i.test(id));
+        if (freeOnly.length > 0) filtered = freeOnly;
+      }
       const score = (id: string) => (
-        (provider.id === 'openrouter' && !provider.modelExplicitlySet && (/(:free$|^openrouter\/free$)/i.test(id)) ? 10 : 0) +
-        (/claude|gpt-4o|gpt-4\.1|gpt-oss|gemini|deepseek|llama-3|qwen|mistral|grok/i.test(id) ? 2 : 0) +
-        (/:free$/.test(id) ? 1 : 0)
+        (provider.id === 'openrouter' && /(:free$|^openrouter\/free$)/i.test(id) ? 10 : 0) +
+        (/flash-lite|8b-instant|llama3\.1-8b|claude|gpt-4o|gpt-4\.1|gpt-oss|gemini|deepseek|llama-3|qwen|mistral|grok/i.test(id) ? 2 : 0)
       );
       return Array.from(new Set(filtered.sort((a, b) => score(b) - score(a)))).slice(0, 6);
     } finally {
@@ -697,7 +701,7 @@ async function generateWithAllProviders(
   preferredProvider?: string,
   clientApiKey?: string,
   clientThirdPartyKeys?: Record<string, string>,
-  options?: { modelOverride?: string; customBase?: string; customKey?: string }
+  options?: { modelOverride?: string; customBase?: string; customKey?: string; strictProvider?: boolean }
 ): Promise<{
   text: string;
   engine: string;
@@ -841,6 +845,15 @@ async function generateWithAllProviders(
   if (preferredThird) {
     const r = await tryOneThirdParty(preferredThird);
     if (r) return r;
+    if (options?.strictProvider) {
+      throw new Error(formatAiError(lastErr));
+    }
+  }
+
+  if (options?.strictProvider && pref === 'gemini') {
+    const r = await tryGemini();
+    if (r) return r;
+    throw new Error(formatAiError(lastErr));
   }
 
   const gemRes = await tryGemini();
@@ -1225,6 +1238,12 @@ ${trimmedTable ? `\nDữ liệu bảng/văn bản đính kèm:\n\`\`\`\n${trimme
           ]
         : prompt;
 
+      const clientApiKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim() : undefined;
+      const clientThirdPartyKeys = req.body?.thirdPartyKeys && typeof req.body.thirdPartyKeys === 'object' ? req.body.thirdPartyKeys : undefined;
+      const modelOverride = typeof req.body?.modelOverride === 'string' ? req.body.modelOverride.trim() : undefined;
+      const customBase = typeof req.body?.customBase === 'string' ? req.body.customBase.trim() : undefined;
+      const customKey = typeof req.body?.customKey === 'string' ? req.body.customKey.trim() : undefined;
+
       const aiRes = await generateWithAllProviders(contents, {
         systemInstruction: 'Bạn là bộ trích xuất dữ liệu tài chính chuẩn xác. Luôn chỉ trả về DUY NHẤT một JSON object hợp lệ dùng dấu ngoặc kép chuẩn ("), không markdown, không giải thích thêm.',
         responseMimeType: 'application/json',
@@ -1287,7 +1306,7 @@ ${trimmedTable ? `\nDữ liệu bảng/văn bản đính kèm:\n\`\`\`\n${trimme
           },
           required: ['summary', 'openPositions'],
         },
-      }, preferredProvider, typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim() : undefined);
+      }, preferredProvider, clientApiKey, clientThirdPartyKeys, { modelOverride, customBase, customKey });
 
       const parsed = JSON.parse(stripJsonCodeFences(aiRes.text || '{}')) as {
         summary?: string;
@@ -1417,6 +1436,7 @@ ${trimmedTable ? `\nDữ liệu bảng/văn bản đính kèm:\n\`\`\`\n${trimme
       const modelOverride = typeof req.body?.modelOverride === 'string' ? req.body.modelOverride.trim() : undefined;
       const customBase = typeof req.body?.customBase === 'string' ? req.body.customBase.trim() : undefined;
       const customKey = typeof req.body?.customKey === 'string' ? req.body.customKey.trim() : undefined;
+      const strictProvider = Boolean(req.body?.strictProvider);
 
       const result = await generateWithAllProviders(
         contents,
@@ -1424,7 +1444,7 @@ ${trimmedTable ? `\nDữ liệu bảng/văn bản đính kèm:\n\`\`\`\n${trimme
         preferredProvider,
         clientApiKey,
         clientThirdPartyKeys,
-        { modelOverride, customBase, customKey }
+        { modelOverride, customBase, customKey, strictProvider }
       );
 
       res.json({
@@ -1522,7 +1542,9 @@ ${trimmedTable ? `\nDữ liệu bảng/văn bản đính kèm:\n\`\`\`\n${trimme
       if (providerId === 'gemini') {
         const key = apiKey || process.env.GEMINI_API_KEY || '';
         if (!key) return res.status(400).json({ ok: false, error: 'Thiếu Gemini API key' });
-        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(key)}`);
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(key)}`, {
+          signal: AbortSignal.timeout(8000),
+        });
         const j = (await resp.json().catch(() => ({}))) as {
           models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
           error?: { message?: string };
@@ -1544,6 +1566,7 @@ ${trimmedTable ? `\nDữ liệu bảng/văn bản đính kèm:\n\`\`\`\n${trimme
             'x-api-key': key,
             'anthropic-version': '2023-06-01',
           },
+          signal: AbortSignal.timeout(8000),
         });
         const j = (await resp.json().catch(() => ({}))) as {
           data?: Array<{ id?: string }>;
@@ -1588,6 +1611,7 @@ ${trimmedTable ? `\nDữ liệu bảng/văn bản đính kèm:\n\`\`\`\n${trimme
         headers: {
           Authorization: `Bearer ${key}`,
         },
+        signal: AbortSignal.timeout(7000),
       });
       const j = (await resp.json().catch(() => ({}))) as {
         data?: Array<{ id?: string; name?: string }>;

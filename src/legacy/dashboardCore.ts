@@ -75,13 +75,20 @@ import {
       };
     }
 
+    const LEGACY_INVALID_GEMINI_MODELS = new Set([
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
+      'gemini-3.5-flash-lite',
+      'gemini-3-flash-preview'
+    ]);
+
     function createEmptyDefaultData() {
       const firstMonth = createInitialMonthSnapshot();
       return {
         selectedMonthId: firstMonth.id,
         coreSheetUrl: '',
         stockSheetUrl: '',
-        ai: { model: 'gemini-4-hydrogen', key: '', backupToSheet: true },
+        ai: { model: 'gemini-2.5-flash-lite', key: '', useSearch: false, speedMode: 'priority', backupToSheet: true },
         sync: { url: '', token: '', auto: true },
         meta: { updatedAt: 0 },
         priceEngine: { ...DEFAULT_PRICE_ENGINE },
@@ -134,7 +141,11 @@ import {
     }
     function normalizeLoaded(parsed) {
       parsed.priceEngine = { ...DEFAULT_PRICE_ENGINE, ...(parsed.priceEngine || {}) };
-      parsed.ai = { model: 'gemini-4-hydrogen', key: '', backupToSheet: true, ...(parsed.ai || {}) };
+      parsed.ai = { model: 'gemini-2.5-flash-lite', key: '', useSearch: false, speedMode: 'priority', backupToSheet: true, ...(parsed.ai || {}) };
+      if (!parsed.ai.model || LEGACY_INVALID_GEMINI_MODELS.has(String(parsed.ai.model).trim())) {
+        parsed.ai.model = 'gemini-2.5-flash-lite';
+      }
+      if (parsed.ai.useSearch === undefined) parsed.ai.useSearch = false;
       if (parsed.ai.backupToSheet === undefined) parsed.ai.backupToSheet = true;
       parsed.sync = { url: '', token: '', auto: true, ...(parsed.sync || {}) };
       parsed.meta = parsed.meta || { updatedAt: 0 };
@@ -266,7 +277,16 @@ import {
 
       document.querySelectorAll('.tab-btn').forEach(btn => {
         const isActive = btn.getAttribute('data-tab') === tabId;
-        if (isActive) {
+        const isMobileBottom = Boolean(btn.closest('#mobile-bottom-nav'));
+        if (isMobileBottom) {
+          if (isActive) {
+            btn.classList.add('active', 'text-emerald-600', 'dark:text-emerald-400', 'bg-emerald-50/90', 'dark:bg-emerald-950/60', 'font-bold');
+            btn.classList.remove('text-slate-500', 'dark:text-slate-400', 'font-semibold');
+          } else {
+            btn.classList.remove('active', 'text-emerald-600', 'dark:text-emerald-400', 'bg-emerald-50/90', 'dark:bg-emerald-950/60', 'font-bold');
+            btn.classList.add('text-slate-500', 'dark:text-slate-400', 'font-semibold');
+          }
+        } else if (isActive) {
           btn.classList.add('active', 'bg-emerald-600', 'text-white', 'shadow-sm');
           btn.classList.remove('text-slate-600', 'dark:text-slate-300', 'hover:bg-slate-100', 'dark:hover:bg-slate-800');
         } else {
@@ -286,6 +306,17 @@ import {
         updateAdvisorHealthScore();
         updateRebalanceSimulator();
         renderAiChatMessages();
+      }
+      if (window.innerWidth < 768) {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
+      const floatWidget = document.getElementById('floating-ai-widget');
+      if (floatWidget) {
+        const hideOnAdvisor = tabId === 'advisor';
+        floatWidget.classList.toggle('hidden', hideOnAdvisor);
+        if (hideOnAdvisor) {
+          document.getElementById('floating-ai-drawer')?.classList.add('hidden');
+        }
       }
       safeCreateIcons();
     };
@@ -780,65 +811,67 @@ import {
         ? { ticker: '', broker: 'TCBS', sector: 'Khác / Mới', qty: 0, divQty: 0, avgCost: 0, marketPrice: 0, refPrice: 0, priceSource: 'Thủ công', reason: '' }
         : appData.openPositions[idx];
       const escA = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-      const inp = 'w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700';
+      const inp = 'w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700';
       const old = document.getElementById('pos-edit-overlay');
       if (old) old.remove();
       const o = document.createElement('div');
       o.id = 'pos-edit-overlay';
-      o.className = 'fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50';
-      o.innerHTML = `<form onsubmit="savePositionEdit(event, ${isNew ? -1 : idx})" class="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-5 space-y-3 text-xs max-h-[90vh] overflow-y-auto">
-        <div class="flex items-center justify-between">
+      o.className = 'fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm';
+      o.innerHTML = `<form onsubmit="savePositionEdit(event, ${isNew ? -1 : idx})" class="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl flex flex-col max-h-[90dvh] overflow-hidden text-xs">
+        <div class="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 shrink-0">
           <h3 class="font-bold text-base text-slate-900 dark:text-white">${isNew ? 'Thêm mã cổ phiếu nắm giữ' : `Sửa thông tin ${escA(p.ticker)}`}</h3>
-          <button type="button" onclick="closePositionEdit()" class="text-slate-400 hover:text-slate-600 font-bold text-sm">✕</button>
+          <button type="button" onclick="closePositionEdit()" aria-label="Đóng" class="w-11 h-11 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold text-base">✕</button>
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <label class="font-semibold">Mã CP
-            <input id="pe-ticker" required value="${escA(p.ticker)}" placeholder="VD: HPG" class="${inp} uppercase font-bold mt-1" />
-          </label>
-          <label class="font-semibold">Sàn / CTCK
-            <input id="pe-broker" list="pe-broker-list" value="${escA(p.broker || 'TCBS')}" placeholder="VD: TCBS" class="${inp} mt-1" />
-            <datalist id="pe-broker-list">
-              <option value="TCBS"></option>
-              <option value="VPS"></option>
-              <option value="SSI"></option>
-              <option value="VNDirect"></option>
-              <option value="MBS"></option>
-              <option value="HSC"></option>
-            </datalist>
-          </label>
-          <label class="font-semibold col-span-2">Nhóm ngành
-            <input id="pe-sector" list="pe-sector-list" value="${escA(p.sector || '')}" placeholder="VD: Ngân hàng" class="${inp} mt-1" />
-            <datalist id="pe-sector-list">
-              <option value="Ngân hàng"></option>
-              <option value="Công nghiệp & VLXD"></option>
-              <option value="Tiêu dùng"></option>
-              <option value="Dầu khí & Phân bón"></option>
-              <option value="Công nghệ & Viễn thông"></option>
-              <option value="Bất động sản"></option>
-              <option value="Chứng khoán"></option>
-              <option value="Điện & Tiện ích"></option>
-              <option value="Thủy sản / Khác"></option>
-            </datalist>
-          </label>
-          <label class="font-semibold">KL Nắm Giữ (Mua gốc)
-            <input id="pe-qty" type="number" min="0" step="1" value="${Math.round(Number(p.qty) || 0)}" class="${inp} num mt-1" />
-          </label>
-          <label class="font-semibold">CP Cổ tức / Thưởng
-            <input id="pe-divqty" type="number" min="0" step="1" value="${Math.round(Number(p.divQty) || 0)}" class="${inp} num mt-1" />
-          </label>
-          <label class="font-semibold col-span-2">Giá Vốn TB (VNĐ / cổ phiếu)
-            <input id="pe-avgcost" type="number" min="0" step="10" value="${Math.round(Number(p.avgCost) || 0)}" placeholder="VD: 25400" class="${inp} num mt-1" />
-          </label>
-          <label class="font-semibold col-span-2">Luận điểm đầu tư / Ghi chú
-            <textarea id="pe-reason" rows="2" placeholder="Lý do nắm giữ..." class="${inp} mt-1 font-normal">${escA(p.reason || '')}</textarea>
-          </label>
+        <div class="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1">
+          <div class="grid grid-cols-2 gap-3">
+            <label class="font-semibold">Mã CP
+              <input id="pe-ticker" required autocapitalize="characters" autocorrect="off" spellcheck="false" value="${escA(p.ticker)}" placeholder="VD: HPG" class="${inp} uppercase font-bold mt-1" />
+            </label>
+            <label class="font-semibold">Sàn / CTCK
+              <input id="pe-broker" list="pe-broker-list" value="${escA(p.broker || 'TCBS')}" placeholder="VD: TCBS" class="${inp} mt-1" />
+              <datalist id="pe-broker-list">
+                <option value="TCBS"></option>
+                <option value="VPS"></option>
+                <option value="SSI"></option>
+                <option value="VNDirect"></option>
+                <option value="MBS"></option>
+                <option value="HSC"></option>
+              </datalist>
+            </label>
+            <label class="font-semibold col-span-2">Nhóm ngành
+              <input id="pe-sector" list="pe-sector-list" value="${escA(p.sector || '')}" placeholder="VD: Ngân hàng" class="${inp} mt-1" />
+              <datalist id="pe-sector-list">
+                <option value="Ngân hàng"></option>
+                <option value="Công nghiệp & VLXD"></option>
+                <option value="Tiêu dùng"></option>
+                <option value="Dầu khí & Phân bón"></option>
+                <option value="Công nghệ & Viễn thông"></option>
+                <option value="Bất động sản"></option>
+                <option value="Chứng khoán"></option>
+                <option value="Điện & Tiện ích"></option>
+                <option value="Thủy sản / Khác"></option>
+              </datalist>
+            </label>
+            <label class="font-semibold">KL Nắm Giữ (Mua gốc)
+              <input id="pe-qty" type="number" inputmode="numeric" min="0" step="1" value="${Math.round(Number(p.qty) || 0)}" class="${inp} num mt-1" />
+            </label>
+            <label class="font-semibold">CP Cổ tức / Thưởng
+              <input id="pe-divqty" type="number" inputmode="numeric" min="0" step="1" value="${Math.round(Number(p.divQty) || 0)}" class="${inp} num mt-1" />
+            </label>
+            <label class="font-semibold col-span-2">Giá Vốn TB (VNĐ / cổ phiếu)
+              <input id="pe-avgcost" type="number" inputmode="numeric" min="0" step="10" value="${Math.round(Number(p.avgCost) || 0)}" placeholder="VD: 25400" class="${inp} num mt-1" />
+            </label>
+            <label class="font-semibold col-span-2">Luận điểm đầu tư / Ghi chú
+              <textarea id="pe-reason" rows="3" placeholder="Lý do nắm giữ..." class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 mt-1 font-normal">${escA(p.reason || '')}</textarea>
+            </label>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            Giá thị trường &amp; Nguồn giá được giữ nguyên để nút <strong>Cập nhật giá tự động</strong> tự đồng bộ (hoặc sửa trực tiếp giá thị trường ở danh sách).
+          </p>
         </div>
-        <p class="text-[11px] text-slate-400 leading-relaxed">
-          Giá thị trường &amp; Nguồn giá được giữ nguyên để nút <strong>Cập nhật giá tự động</strong> tự đồng bộ (hoặc bạn sửa trực tiếp tại cột Giá thị trường trên bảng).
-        </p>
-        <div class="flex justify-end gap-2 pt-1">
-          <button type="button" onclick="closePositionEdit()" class="px-4 py-2 rounded-xl font-semibold border border-slate-200 dark:border-slate-700">Hủy</button>
-          <button type="submit" class="px-4 py-2 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Lưu thay đổi</button>
+        <div class="px-4 sm:px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2 shrink-0 bg-white dark:bg-slate-900">
+          <button type="button" onclick="closePositionEdit()" class="min-h-[44px] px-4 py-2 rounded-xl font-semibold border border-slate-200 dark:border-slate-700">Hủy</button>
+          <button type="submit" class="min-h-[44px] px-5 py-2 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Lưu thay đổi</button>
         </div>
       </form>`;
       document.body.appendChild(o);
@@ -1042,12 +1075,73 @@ import {
       }
 
       const tbody = document.getElementById('open-positions-tbody');
+      const mobilePositions = document.getElementById('open-positions-mobile');
+      const emptyPositionsHtml = `Chưa có cổ phiếu nào trong danh mục. Hãy bấm <strong>+ Thêm mã</strong>, nhập lệnh mua mới, hoặc dùng AI đọc Sheet/File ở tab <strong>Cố Vấn AI &amp; Báo Cáo</strong>.`;
+      if (mobilePositions) {
+        if (!appData.openPositions.length) {
+          mobilePositions.innerHTML = `<div class="py-6 px-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 text-center text-xs text-slate-400 leading-relaxed">${emptyPositionsHtml}</div>`;
+        } else {
+          mobilePositions.innerHTML = sortedPositions.map(p => {
+            const origIdx = appData.openPositions.indexOf(p);
+            const totalQty = p.qty + (p.divQty || 0);
+            const cost = p.qty * p.avgCost;
+            const mktVal = totalQty * p.marketPrice;
+            const pnl = mktVal - cost;
+            const pnlPct = cost > 0 ? ((pnl / cost) * 100).toFixed(1) : '0.0';
+            const pnlClass = pnl >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400';
+            return `
+              <div class="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 space-y-2.5 text-xs">
+                <div class="flex items-start justify-between gap-2">
+                  <button type="button" onclick="openPositionEdit(${origIdx})" class="text-left min-w-0 flex-1">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="font-extrabold text-base text-slate-900 dark:text-white">${escHtml(p.ticker)}</span>
+                      <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">${escHtml(p.broker)}</span>
+                      <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">${escHtml(p.priceSource || 'Tham chiếu')}</span>
+                    </div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">${escHtml(p.sector)}</div>
+                  </button>
+                  <div class="text-right shrink-0">
+                    <div class="num font-extrabold text-sm ${pnlClass}">${pnl >= 0 ? '+' : ''}${formatShortVND(pnl)}</div>
+                    <div class="num text-[11px] font-bold ${pnlClass}">${pnl >= 0 ? '+' : ''}${pnlPct}%</div>
+                  </div>
+                </div>
+                <div class="grid grid-cols-3 gap-2 pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
+                  <div>
+                    <div class="text-[10px] text-slate-400">KL nắm giữ</div>
+                    <div class="num font-bold text-slate-800 dark:text-slate-100">${totalQty.toLocaleString('vi-VN')}</div>
+                    ${p.divQty > 0 ? `<div class="text-[10px] text-emerald-600 dark:text-emerald-400">+${p.divQty} CP CT</div>` : ''}
+                  </div>
+                  <div>
+                    <div class="text-[10px] text-slate-400">Giá vốn TB</div>
+                    <div class="num font-semibold text-slate-700 dark:text-slate-200">${p.avgCost.toLocaleString('vi-VN')}</div>
+                  </div>
+                  <div>
+                    <div class="text-[10px] text-slate-400">Vốn gốc</div>
+                    <div class="num font-semibold text-slate-700 dark:text-slate-200">${formatShortVND(cost)}</div>
+                  </div>
+                </div>
+                <div class="flex items-center justify-between gap-2 pt-1">
+                  <label class="flex items-center gap-2 flex-1 min-w-0">
+                    <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0">Giá TT:</span>
+                    <input type="number" inputmode="numeric" value="${p.marketPrice}" step="50" onchange="updateMarketPrice('${p.ticker}', this.value)" class="num w-full min-h-[42px] text-right px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                  </label>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button type="button" onclick="openPositionEdit(${origIdx})" title="Sửa thông số" aria-label="Sửa ${escHtml(p.ticker)}" class="w-11 h-11 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-emerald-600">✎</button>
+                    <button type="button" onclick="deletePosition(${origIdx})" title="Xóa mã" aria-label="Xóa ${escHtml(p.ticker)}" class="w-11 h-11 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:text-rose-600">🗑</button>
+                  </div>
+                </div>
+                ${p.reason ? `<div class="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">${escHtml(p.reason)}</div>` : ''}
+              </div>
+            `;
+          }).join('');
+        }
+      }
       if (tbody) {
         if (!appData.openPositions.length) {
           tbody.innerHTML = `
             <tr>
               <td colspan="10" class="py-8 px-4 text-center text-xs text-slate-400">
-                Chưa có cổ phiếu nào trong danh mục. Hãy bấm <strong>+ Thêm mã</strong>, nhập lệnh mua mới, hoặc dùng AI đọc Sheet/File ở tab <strong>Cố Vấn AI &amp; Báo Cáo</strong>.
+                ${emptyPositionsHtml}
               </td>
             </tr>
           `;
@@ -1076,7 +1170,7 @@ import {
                 <td ${editHint} class="num py-3 px-2.5 text-right text-slate-600 dark:text-slate-300 cursor-pointer hover:text-emerald-600 dark:hover:text-emerald-400">${p.avgCost.toLocaleString('vi-VN')}</td>
                 <td class="num py-3 px-2.5 text-right font-semibold">${formatShortVND(cost)}</td>
                 <td class="py-3 px-2.5 text-right">
-                  <input type="number" value="${p.marketPrice}" step="50" onchange="updateMarketPrice('${p.ticker}', this.value)" class="num w-24 text-right px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                  <input type="number" inputmode="numeric" value="${p.marketPrice}" step="50" onchange="updateMarketPrice('${p.ticker}', this.value)" class="num w-24 text-right px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
                 </td>
                 <td class="py-3 px-2.5">
                   <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">${escHtml(p.priceSource || 'Tham chiếu')}</span>
@@ -1102,6 +1196,7 @@ import {
         const isDark = document.documentElement.classList.contains('dark');
         const textColor = isDark ? '#94a3b8' : '#475569';
         const hasSectors = Object.keys(sectorTotals).length > 0;
+        const isMobileChart = window.innerWidth < 640;
         charts.stockSector = new Chart(sectorCtx, {
           type: 'doughnut',
           data: {
@@ -1117,7 +1212,7 @@ import {
             maintainAspectRatio: false,
             cutout: '62%',
             plugins: {
-              legend: { position: 'right', labels: { color: textColor, boxWidth: 12, font: { size: 11 } } },
+              legend: { position: isMobileChart ? 'bottom' : 'right', labels: { color: textColor, boxWidth: 10, padding: isMobileChart ? 10 : 12, font: { size: isMobileChart ? 10 : 11 } } },
               tooltip: { callbacks: { label: c => hasSectors ? `${c.label}: ${c.parsed} triệu ₫` : 'Chưa có cổ phiếu' } }
             }
           }
@@ -1289,21 +1384,43 @@ import {
         }).join('');
       }
 
-      // Screened Core Dividend Stocks Table
+      // Screened Core Dividend Stocks Table + Mobile Cards
       const screenerBody = document.getElementById('dividend-screener-tbody');
+      const screenerMobile = document.getElementById('dividend-screener-mobile');
+      const coreRows = getScreenedCore();
+      const emptyCoreMsg = 'Chưa có mã nào trong bộ lọc cổ tức Core. Thêm thủ công hoặc import từ Google Sheet bên dưới.';
+      if (screenerMobile) {
+        screenerMobile.innerHTML = coreRows.length
+          ? coreRows.map(s => `
+          <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-1.5 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="font-extrabold text-sm text-slate-900 dark:text-white">${escHtml(s.ticker)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">${escHtml(s.rank)} (${s.score})</span>
+              </div>
+              <span class="num font-bold text-emerald-600 dark:text-emerald-400">${escHtml(s.yieldPct || '—')}</span>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+              <span>Giá: <strong class="num text-slate-700 dark:text-slate-200">${Number(s.price || 0).toLocaleString('vi-VN')}</strong> • CT 5Y: <strong class="num">${Number(s.div5y || 0).toLocaleString('vi-VN')}</strong></span>
+              <span>${s.owned ? '<span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">Đang nắm giữ</span>' : s.priority ? '<span class="px-2 py-0.5 rounded bg-blue-600 text-white text-[10px] font-bold">Ưu tiên lấp tháng</span>' : '<span class="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px]">Theo dõi</span>'}</span>
+            </div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400">Trả tháng: ${escHtml(s.monthsText || '—')} (${s.payouts} đợt/năm) • ROE/PE: ${escHtml(s.roe || '—')} / ${escHtml(s.pe || '—')}</div>
+          </div>
+        `).join('')
+          : `<div class="py-5 px-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 text-center text-xs text-slate-400 leading-relaxed">${emptyCoreMsg}</div>`;
+      }
       if (screenerBody) {
-        const coreRows = getScreenedCore();
         screenerBody.innerHTML = coreRows.length
           ? coreRows.map(s => `
           <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-            <td class="py-2 px-2 font-extrabold text-slate-900 dark:text-white">${s.ticker}</td>
-            <td class="py-2 px-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">${s.rank} (${s.score})</span></td>
-            <td class="num py-2 px-2 text-right">${s.price.toLocaleString('vi-VN')}</td>
-            <td class="num py-2 px-2 text-right font-bold text-emerald-600 dark:text-emerald-400">${s.yieldPct}</td>
-            <td class="num py-2 px-2 text-right">${s.div5y.toLocaleString('vi-VN')}</td>
+            <td class="py-2 px-2 font-extrabold text-slate-900 dark:text-white">${escHtml(s.ticker)}</td>
+            <td class="py-2 px-2"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">${escHtml(s.rank)} (${s.score})</span></td>
+            <td class="num py-2 px-2 text-right">${Number(s.price || 0).toLocaleString('vi-VN')}</td>
+            <td class="num py-2 px-2 text-right font-bold text-emerald-600 dark:text-emerald-400">${escHtml(s.yieldPct)}</td>
+            <td class="num py-2 px-2 text-right">${Number(s.div5y || 0).toLocaleString('vi-VN')}</td>
             <td class="num py-2 px-2 text-center font-semibold">${s.payouts}</td>
-            <td class="py-2 px-2 text-slate-600 dark:text-slate-300">${s.monthsText}</td>
-            <td class="num py-2 px-2 text-right text-slate-500">${s.roe} / ${s.pe}</td>
+            <td class="py-2 px-2 text-slate-600 dark:text-slate-300">${escHtml(s.monthsText)}</td>
+            <td class="num py-2 px-2 text-right text-slate-500">${escHtml(s.roe)} / ${escHtml(s.pe)}</td>
             <td class="py-2 px-2">
               ${s.owned
                 ? '<span class="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">Đang nắm giữ</span>'
@@ -1313,8 +1430,15 @@ import {
             </td>
           </tr>
         `).join('')
-          : '<tr><td colspan="9" class="py-6 px-3 text-center text-xs text-slate-400">Chưa có mã nào trong bộ lọc cổ tức Core. Thêm thủ công hoặc import từ Google Sheet bên dưới.</td></tr>';
+          : `<tr><td colspan="9" class="py-6 px-3 text-center text-xs text-slate-400">${emptyCoreMsg}</td></tr>`;
       }
+
+      const formatAxisMoney = v => {
+        const n = Number(v) || 0;
+        if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'tr';
+        return Math.round(n / 1000) + 'k';
+      };
+      const tickFontSize = window.innerWidth < 640 ? 10 : 11;
 
       // Monthly Chart (T1..T12)
       const mCtx = document.getElementById('dividend-monthly-chart');
@@ -1341,8 +1465,8 @@ import {
             responsive: true,
             maintainAspectRatio: false,
             scales: {
-              x: { grid: { display: false }, ticks: { color: textColor, font: { size: 11, weight: 'bold' } } },
-              y: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: 11 }, callback: v => (v / 1000).toFixed(0) + 'k' } }
+              x: { grid: { display: false }, ticks: { color: textColor, maxRotation: 0, font: { size: tickFontSize, weight: 'bold' } } },
+              y: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: tickFontSize }, callback: formatAxisMoney } }
             },
             plugins: {
               legend: { display: false },
@@ -1380,8 +1504,8 @@ import {
             responsive: true,
             maintainAspectRatio: false,
             scales: {
-              x: { grid: { display: false }, ticks: { color: textColor, font: { size: 11, weight: 'bold' } } },
-              y: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: 11 }, callback: v => (v / 1000).toFixed(0) + 'k' } }
+              x: { grid: { display: false }, ticks: { color: textColor, maxRotation: 0, font: { size: tickFontSize, weight: 'bold' } } },
+              y: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: tickFontSize }, callback: formatAxisMoney } }
             },
             plugins: {
               legend: { display: false },
@@ -1391,30 +1515,56 @@ import {
         });
       }
 
-      // Ledger Table
+      // Ledger Table + Mobile Cards
       const divBody = document.getElementById('dividend-tbody');
+      const divMobile = document.getElementById('dividend-mobile');
+      const divList = appData.dividends
+        .map((d, idx) => ({ d, idx }))
+        .filter(x => filterType === 'ALL' || x.d.type === filterType)
+        .sort((a, b) => {
+          const pa = divDateParts(a.d.date);
+          const pb = divDateParts(b.d.date);
+          const ta = pa ? new Date(pa.y, pa.m - 1, pa.d || 1).getTime() : 0;
+          const tb = pb ? new Date(pb.y, pb.m - 1, pb.d || 1).getTime() : 0;
+          if (ta !== tb) return tb - ta;
+          return b.idx - a.idx;
+        });
+      const emptyDivMsg = 'Chưa có đợt cổ tức nào được ghi nhận.';
+      if (divMobile) {
+        divMobile.innerHTML = divList.length
+          ? divList.map(({ d, idx }) => `
+          <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between gap-2 text-xs">
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-extrabold text-sm text-slate-900 dark:text-white">${escHtml(d.ticker)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${d.type === 'Tiền mặt' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'}">${escHtml(d.type)}</span>
+                <span class="num text-[11px] text-slate-500">${escHtml(d.date)} • ${escHtml(d.broker)}</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
+                ${d.netCash > 0 ? `<span class="num font-bold text-emerald-600 dark:text-emerald-400">+${formatVND(d.netCash)}</span>` : ''}
+                ${d.stockReceived > 0 ? `<span class="num font-bold text-blue-600 dark:text-blue-400">+${d.stockReceived} CP</span>` : ''}
+                <span class="text-slate-500">KL chốt: <span class="num">${Number(d.shares || 0).toLocaleString('vi-VN')}</span>${d.rate ? ' • ' + escHtml(d.rate) : ''}</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" onclick="openDividendEdit(${idx})" title="Sửa" aria-label="Sửa cổ tức ${escHtml(d.ticker)}" class="w-10 h-10 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 hover:text-emerald-600">✎</button>
+              <button type="button" onclick="deleteDividend(${idx})" title="Xóa" aria-label="Xóa cổ tức ${escHtml(d.ticker)}" class="w-10 h-10 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 hover:text-rose-600">🗑</button>
+            </div>
+          </div>
+        `).join('')
+          : `<div class="py-5 px-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 text-center text-xs text-slate-400">${emptyDivMsg}</div>`;
+      }
       if (divBody) {
-        const list = appData.dividends
-          .map((d, idx) => ({ d, idx }))
-          .filter(x => filterType === 'ALL' || x.d.type === filterType)
-          .sort((a, b) => {
-            const pa = divDateParts(a.d.date);
-            const pb = divDateParts(b.d.date);
-            const ta = pa ? new Date(pa.y, pa.m - 1, pa.d || 1).getTime() : 0;
-            const tb = pb ? new Date(pb.y, pb.m - 1, pb.d || 1).getTime() : 0;
-            if (ta !== tb) return tb - ta; // Descending: newest / largest date on top
-            return b.idx - a.idx;
-          });
-        divBody.innerHTML = list.length
-          ? list.map(({ d, idx }) => `
+        divBody.innerHTML = divList.length
+          ? divList.map(({ d, idx }) => `
           <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-            <td class="num py-2.5 px-2.5 text-slate-500">${d.date}</td>
-            <td class="py-2.5 px-2.5 font-extrabold">${d.ticker}</td>
-            <td class="py-2.5 px-2.5 text-xs">${d.broker}</td>
+            <td class="num py-2.5 px-2.5 text-slate-500">${escHtml(d.date)}</td>
+            <td class="py-2.5 px-2.5 font-extrabold">${escHtml(d.ticker)}</td>
+            <td class="py-2.5 px-2.5 text-xs">${escHtml(d.broker)}</td>
             <td class="py-2.5 px-2.5">
-              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${d.type === 'Tiền mặt' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'}">${d.type}</span>
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${d.type === 'Tiền mặt' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'}">${escHtml(d.type)}</span>
             </td>
-            <td class="num py-2.5 px-2.5 text-right">${d.rate || '—'}</td>
+            <td class="num py-2.5 px-2.5 text-right">${escHtml(d.rate || '—')}</td>
             <td class="num py-2.5 px-2.5 text-right">${Number(d.shares || 0).toLocaleString('vi-VN')}</td>
             <td class="num py-2.5 px-2.5 text-right font-bold text-emerald-600 dark:text-emerald-400">${d.netCash > 0 ? formatVND(d.netCash) : '—'}</td>
             <td class="num py-2.5 px-2.5 text-right font-bold text-blue-600 dark:text-blue-400">${d.stockReceived > 0 ? '+' + d.stockReceived + ' CP' : '—'}</td>
@@ -1424,7 +1574,7 @@ import {
             </td>
           </tr>
         `).join('')
-          : '<tr><td colspan="9" class="py-6 px-3 text-center text-xs text-slate-400">Chưa có đợt cổ tức nào được ghi nhận.</td></tr>';
+          : `<tr><td colspan="9" class="py-6 px-3 text-center text-xs text-slate-400">${emptyDivMsg}</td></tr>`;
       }
     }
 
@@ -1440,20 +1590,42 @@ import {
     }
     function renderCoreManageTable() {
       const tb = document.getElementById('core-manage-tbody');
-      if (!tb) return;
+      const mob = document.getElementById('core-manage-mobile');
       const list = getScreenedCore();
+      const emptyCore = 'Chưa có mã — thêm thủ công hoặc import Sheet.';
+      if (mob) {
+        mob.innerHTML = list.length
+          ? list.map((s, i) => `
+          <div class="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between gap-2 text-xs">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-extrabold text-sm">${escHtml(s.ticker)}</span>
+                <span class="text-[11px] text-slate-500">${escHtml(s.rank || '')} ${s.score != null ? '(' + s.score + ')' : ''}</span>
+              </div>
+              <div class="text-[11px] text-slate-500 mt-0.5">
+                Giá: <strong class="num text-slate-700 dark:text-slate-200">${Number(s.price || 0).toLocaleString('vi-VN')}</strong> • Yield: <strong class="num text-emerald-600 dark:text-emerald-400">${escHtml(s.yieldPct || '—')}</strong> • ${escHtml(s.monthsText || '—')}
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" onclick="openCoreStockEdit(${i})" aria-label="Sửa ${escHtml(s.ticker)}" class="w-10 h-10 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 hover:text-emerald-600">✎</button>
+              <button type="button" onclick="deleteCoreStock(${i})" aria-label="Xóa ${escHtml(s.ticker)}" class="w-10 h-10 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 hover:text-rose-600">🗑</button>
+            </div>
+          </div>`).join('')
+          : `<div class="py-4 px-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 text-slate-400 text-xs text-center">${emptyCore}</div>`;
+      }
+      if (!tb) return;
       tb.innerHTML = list.map((s, i) => `
         <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-          <td class="py-2 px-2 font-extrabold">${s.ticker}</td>
-          <td class="py-2 px-2 text-xs">${s.rank || ''} ${s.score != null ? '(' + s.score + ')' : ''}</td>
+          <td class="py-2 px-2 font-extrabold">${escHtml(s.ticker)}</td>
+          <td class="py-2 px-2 text-xs">${escHtml(s.rank || '')} ${s.score != null ? '(' + s.score + ')' : ''}</td>
           <td class="num py-2 px-2 text-right">${Number(s.price || 0).toLocaleString('vi-VN')}</td>
-          <td class="num py-2 px-2 text-right text-emerald-600 dark:text-emerald-400 font-bold">${s.yieldPct || '—'}</td>
-          <td class="py-2 px-2 text-xs text-slate-500">${s.monthsText || '—'}</td>
+          <td class="num py-2 px-2 text-right text-emerald-600 dark:text-emerald-400 font-bold">${escHtml(s.yieldPct || '—')}</td>
+          <td class="py-2 px-2 text-xs text-slate-500">${escHtml(s.monthsText || '—')}</td>
           <td class="py-2 px-2 text-right whitespace-nowrap">
             <button type="button" onclick="openCoreStockEdit(${i})" class="px-1.5 text-slate-400 hover:text-emerald-600">✎</button>
             <button type="button" onclick="deleteCoreStock(${i})" class="px-1.5 text-slate-400 hover:text-rose-600">🗑</button>
           </td>
-        </tr>`).join('') || '<tr><td colspan="6" class="py-3 px-2 text-slate-400 text-xs">Chưa có mã — thêm thủ công hoặc import Sheet.</td></tr>';
+        </tr>`).join('') || `<tr><td colspan="6" class="py-3 px-2 text-slate-400 text-xs">${emptyCore}</td></tr>`;
     }
     const _renderDivSection = renderDividendsSection;
     renderDividendsSection = function () {
@@ -1477,26 +1649,26 @@ import {
     window.openCoreStockEdit = function (i) {
       const list = getScreenedCore();
       const s = i >= 0 ? list[i] : { ticker: '', rank: 'A | Core', score: 80, price: 0, yieldPct: '', div5y: 0, payouts: 1, monthsText: '', roe: '', pe: '', owned: false, priority: true };
-      const inp = 'w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700';
+      const inp = 'w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 mt-1';
       const o = document.createElement('div');
       o.id = 'core-edit-overlay';
-      o.className = 'fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50';
-      o.innerHTML = '<div class="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-5 space-y-3 text-xs max-h-[90vh] overflow-y-auto">'
-        + '<h3 class="font-bold text-base text-slate-900 dark:text-white">' + (i >= 0 ? 'Sửa mã Core' : 'Thêm mã Core') + '</h3>'
-        + '<div class="grid grid-cols-2 gap-3">'
-        + '<label class="font-semibold">Mã CP<input id="ce-ticker" value="' + (s.ticker || '') + '" class="' + inp + ' uppercase font-bold" /></label>'
-        + '<label class="font-semibold">Xếp loại<input id="ce-rank" value="' + (s.rank || 'A | Core') + '" class="' + inp + '" /></label>'
-        + '<label class="font-semibold">Score<input id="ce-score" type="number" value="' + (s.score || 0) + '" class="' + inp + ' num" /></label>'
-        + '<label class="font-semibold">Giá<input id="ce-price" type="number" value="' + (s.price || 0) + '" class="' + inp + ' num" /></label>'
-        + '<label class="font-semibold">Yield (vd 9.3%)<input id="ce-yield" value="' + (s.yieldPct || '') + '" class="' + inp + '" /></label>'
-        + '<label class="font-semibold">CT 5Y (đ/năm)<input id="ce-div5y" type="number" value="' + (s.div5y || 0) + '" class="' + inp + ' num" /></label>'
-        + '<label class="font-semibold">Đợt/năm<input id="ce-payouts" type="number" value="' + (s.payouts || 1) + '" class="' + inp + ' num" /></label>'
-        + '<label class="font-semibold">Tháng chi trả<input id="ce-months" value="' + (s.monthsText || '') + '" class="' + inp + '" /></label>'
-        + '<label class="font-semibold">ROE<input id="ce-roe" value="' + (s.roe || '') + '" class="' + inp + '" /></label>'
-        + '<label class="font-semibold">P/E<input id="ce-pe" value="' + (s.pe || '') + '" class="' + inp + '" /></label>'
-        + '<label class="font-semibold col-span-2 flex items-center gap-2"><input id="ce-priority" type="checkbox" ' + (s.priority ? 'checked' : '') + ' class="accent-emerald-600" /> Ưu tiên lấp tháng trống</label>'
+      o.className = 'fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm';
+      o.innerHTML = '<div class="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl flex flex-col max-h-[90dvh] overflow-hidden text-xs">'
+        + '<div class="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 shrink-0"><h3 class="font-bold text-base text-slate-900 dark:text-white">' + (i >= 0 ? 'Sửa mã Core' : 'Thêm mã Core') + '</h3><button type="button" onclick="closeCoreStockEdit()" aria-label="Đóng" class="w-11 h-11 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold text-base">✕</button></div>'
+        + '<div class="p-4 sm:p-5 overflow-y-auto flex-1 grid grid-cols-2 gap-3">'
+        + '<label class="font-semibold">Mã CP<input id="ce-ticker" autocapitalize="characters" autocorrect="off" spellcheck="false" value="' + escHtml(s.ticker || '') + '" class="' + inp + ' uppercase font-bold" /></label>'
+        + '<label class="font-semibold">Xếp loại<input id="ce-rank" value="' + escHtml(s.rank || 'A | Core') + '" class="' + inp + '" /></label>'
+        + '<label class="font-semibold">Score<input id="ce-score" type="number" inputmode="numeric" value="' + (s.score || 0) + '" class="' + inp + ' num" /></label>'
+        + '<label class="font-semibold">Giá<input id="ce-price" type="number" inputmode="numeric" value="' + (s.price || 0) + '" class="' + inp + ' num" /></label>'
+        + '<label class="font-semibold">Yield (vd 9.3%)<input id="ce-yield" value="' + escHtml(s.yieldPct || '') + '" class="' + inp + '" /></label>'
+        + '<label class="font-semibold">CT 5Y (đ/năm)<input id="ce-div5y" type="number" inputmode="numeric" value="' + (s.div5y || 0) + '" class="' + inp + ' num" /></label>'
+        + '<label class="font-semibold">Đợt/năm<input id="ce-payouts" type="number" inputmode="numeric" value="' + (s.payouts || 1) + '" class="' + inp + ' num" /></label>'
+        + '<label class="font-semibold">Tháng chi trả<input id="ce-months" value="' + escHtml(s.monthsText || '') + '" class="' + inp + '" /></label>'
+        + '<label class="font-semibold">ROE<input id="ce-roe" value="' + escHtml(s.roe || '') + '" class="' + inp + '" /></label>'
+        + '<label class="font-semibold">P/E<input id="ce-pe" value="' + escHtml(s.pe || '') + '" class="' + inp + '" /></label>'
+        + '<label class="font-semibold col-span-2 flex items-center gap-2 min-h-[44px] cursor-pointer"><input id="ce-priority" type="checkbox" ' + (s.priority ? 'checked' : '') + ' class="w-5 h-5 accent-emerald-600" /> Ưu tiên lấp tháng trống</label>'
         + '</div>'
-        + '<div class="flex justify-end gap-2 pt-1"><button type="button" onclick="closeCoreStockEdit()" class="px-4 py-2 rounded-xl font-semibold border border-slate-200 dark:border-slate-700">Hủy</button><button type="button" onclick="saveCoreStockEdit(' + i + ')" class="px-4 py-2 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Lưu</button></div></div>';
+        + '<div class="px-4 sm:px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2 shrink-0 bg-white dark:bg-slate-900"><button type="button" onclick="closeCoreStockEdit()" class="min-h-[44px] px-4 py-2 rounded-xl font-semibold border border-slate-200 dark:border-slate-700">Hủy</button><button type="button" onclick="saveCoreStockEdit(' + i + ')" class="min-h-[44px] px-5 py-2 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Lưu</button></div></div>';
       document.body.appendChild(o);
     };
     window.saveCoreStockEdit = function (i) {
@@ -1579,10 +1751,15 @@ import {
       const rawUrl = (document.getElementById('core-sheet-url') || {}).value || appData.coreSheetUrl || '';
       const csvUrl = sheetToCsvUrl(rawUrl);
       if (!csvUrl) {
-        if (status) status.textContent = 'Dán link Google Sheet trước.';
-        return showToast('Thiếu link Sheet', 'error');
+        if (status) status.textContent = 'Vui lòng dán link Google Sheet công khai trước rồi bấm Lọc & cập nhật.';
+        return showToast('Thiếu link Google Sheet — hãy dán URL bảng tính trước.', 'error');
       }
-      if (status) status.textContent = 'Đang tải & lọc dữ liệu từ Sheet...';
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const msg = 'Đang Offline — cần kết nối mạng để tải dữ liệu từ Google Sheet.';
+        if (status) status.textContent = msg;
+        return showToast(msg, 'error');
+      }
+      if (status) status.textContent = '⏳ Đang tải & lọc dữ liệu từ Sheet...';
       try {
         const proxies = [
           csvUrl,
@@ -1702,22 +1879,22 @@ import {
       const val = isCash
         ? (d.shares > 0 ? Math.round((d.netCash || 0) / 0.95 / d.shares) : 0)
         : (d.stockReceived || 0);
-      const inp = 'w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700';
+      const inp = 'w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 mt-1';
       const o = document.createElement('div');
       o.id = 'div-edit-overlay';
-      o.className = 'fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50';
-      o.innerHTML = '<div class="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-5 space-y-3 text-xs max-h-[90vh] overflow-y-auto">'
-        + '<h3 class="font-bold text-base text-slate-900 dark:text-white">Sửa đợt cổ tức</h3>'
-        + '<div class="grid grid-cols-2 gap-3">'
-        + '<label class="font-semibold">Mã CP<input id="de-ticker" value="' + (d.ticker || '') + '" class="' + inp + ' uppercase font-bold" /></label>'
+      o.className = 'fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm';
+      o.innerHTML = '<div class="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl flex flex-col max-h-[90dvh] overflow-hidden text-xs">'
+        + '<div class="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 shrink-0"><h3 class="font-bold text-base text-slate-900 dark:text-white">Sửa đợt cổ tức</h3><button type="button" onclick="closeDividendEdit()" aria-label="Đóng" class="w-11 h-11 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold text-base">✕</button></div>'
+        + '<div class="p-4 sm:p-5 overflow-y-auto flex-1 grid grid-cols-2 gap-3">'
+        + '<label class="font-semibold">Mã CP<input id="de-ticker" autocapitalize="characters" autocorrect="off" spellcheck="false" value="' + escHtml(d.ticker || '') + '" class="' + inp + ' uppercase font-bold" /></label>'
         + '<label class="font-semibold">Ngày<input id="de-date" type="date" value="' + iso + '" class="' + inp + '" /></label>'
         + '<label class="font-semibold">Loại<select id="de-type" class="' + inp + '"><option value="Tiền mặt"' + (isCash ? ' selected' : '') + '>Tiền mặt</option><option value="Cổ phiếu"' + (!isCash ? ' selected' : '') + '>Cổ phiếu</option></select></label>'
         + '<label class="font-semibold">Sàn<select id="de-broker" class="' + inp + '"><option' + (d.broker === 'VPS' ? ' selected' : '') + '>VPS</option><option' + (d.broker === 'TCBS' ? ' selected' : '') + '>TCBS</option></select></label>'
-        + '<label class="font-semibold">KL chốt quyền<input id="de-shares" type="number" min="1" value="' + (d.shares || 0) + '" class="' + inp + ' num" /></label>'
-        + '<label class="font-semibold">' + (isCash ? 'Mức CT / CP (đ)' : 'Số CP nhận thêm') + '<input id="de-val" type="number" min="0" value="' + val + '" class="' + inp + ' num" /></label>'
+        + '<label class="font-semibold">KL chốt quyền<input id="de-shares" type="number" inputmode="numeric" min="1" value="' + (d.shares || 0) + '" class="' + inp + ' num" /></label>'
+        + '<label class="font-semibold">' + (isCash ? 'Mức CT / CP (đ)' : 'Số CP nhận thêm') + '<input id="de-val" type="number" inputmode="numeric" min="0" value="' + val + '" class="' + inp + ' num" /></label>'
         + '<label class="font-semibold col-span-2">Ghi chú<input id="de-note" value="' + String(d.note || '').replace(/"/g, '&quot;') + '" class="' + inp + '" /></label>'
         + '</div>'
-        + '<div class="flex justify-end gap-2 pt-1"><button type="button" onclick="closeDividendEdit()" class="px-4 py-2 rounded-xl font-semibold border border-slate-200 dark:border-slate-700">Hủy</button><button type="button" onclick="saveDividendEdit(' + idx + ')" class="px-4 py-2 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Lưu</button></div></div>';
+        + '<div class="px-4 sm:px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2 shrink-0 bg-white dark:bg-slate-900"><button type="button" onclick="closeDividendEdit()" class="min-h-[44px] px-4 py-2 rounded-xl font-semibold border border-slate-200 dark:border-slate-700">Hủy</button><button type="button" onclick="saveDividendEdit(' + idx + ')" class="min-h-[44px] px-5 py-2 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Lưu</button></div></div>';
       document.body.appendChild(o);
       if (window.lucide) safeCreateIcons();
     };
@@ -2008,7 +2185,7 @@ ${stockLines}
       }).join('') + (isAiChatLoading ? `
         <div class="flex items-center gap-2 text-xs text-slate-400 italic pl-1">
           <span class="w-2 h-2 rounded-full bg-emerald-500 animate-bounce"></span>
-          <span>AI đang tra cứu thị trường mới nhất & phân tích danh mục...</span>
+          <span>${appData.ai && appData.ai.useSearch ? 'AI đang tra cứu thị trường mới nhất & phân tích danh mục...' : 'AI đang phân tích nhanh danh mục...'}</span>
         </div>
       ` : '');
 
@@ -2024,7 +2201,9 @@ ${stockLines}
       drawer.classList.toggle('hidden');
       if (!drawer.classList.contains('hidden')) {
         renderAiChatMessages();
-        document.getElementById('floating-chat-input')?.focus();
+        if (window.innerWidth >= 768) {
+          document.getElementById('floating-chat-input')?.focus();
+        }
       }
       safeCreateIcons();
     };
@@ -2033,14 +2212,14 @@ ${stockLines}
       aiChatHistory = [
         {
           role: 'assistant',
-          text: 'Đã làm mới cuộc trò chuyện! Mình đã kết nối Google Search thời gian thực cùng dữ liệu danh mục mới nhất của bạn. Bạn cần tư vấn khoản đầu tư nào?'
+          text: 'Đã làm mới cuộc trò chuyện! Mình đã nạp dữ liệu tháp tài sản & danh mục mới nhất của bạn. Bạn cần tư vấn khoản đầu tư nào?'
         }
       ];
       renderAiChatMessages();
     };
 
     window.sendQuickAiPrompt = function sendQuickAiPrompt(promptText) {
-      sendMessageToGeminiAdvisor(promptText);
+      return sendMessageToGeminiAdvisor(promptText);
     };
 
     window.handleAiChatSubmit = function handleAiChatSubmit(e, inputId) {
@@ -2052,18 +2231,37 @@ ${stockLines}
       sendMessageToGeminiAdvisor(text);
     };
 
-    async function callGeminiWithRetry(payload, maxRetries = 2, modelOverride = '') {
+    let serverApiStatus = null; // null = unknown, true = /api/health ok, false = static host
+    async function detectServerApi() {
+      if (serverApiStatus !== null) return serverApiStatus;
+      if (typeof window === 'undefined' || window.location.protocol === 'file:') {
+        serverApiStatus = false;
+        return false;
+      }
+      try {
+        const r = await fetch('/api/health', { signal: AbortSignal.timeout(2000) });
+        serverApiStatus = r.ok;
+      } catch {
+        serverApiStatus = false;
+      }
+      return serverApiStatus;
+    }
+
+    async function callGeminiWithRetry(payload, maxRetries = 1, modelOverride = '', timeoutMs = 22000) {
       const apiKey = (appData.ai && appData.ai.key || '').trim();
       if (!apiKey) throw new Error('Chưa có Gemini API key — nhập trong Cài đặt Gemini phía trên ô chat');
-      const model = modelOverride || (appData.ai && appData.ai.model) || 'gemini-2.5-flash';
+      const model = modelOverride || (appData.ai && appData.ai.model) || 'gemini-2.5-flash-lite';
       const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      let delay = 1000;
+      let delay = 700;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
           const response = await fetch(apiUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
+            body: JSON.stringify(payload),
+            signal: controller.signal
           });
           if (response.ok) {
             return await response.json();
@@ -2076,9 +2274,15 @@ ${stockLines}
           const errBody = await response.json().catch(() => ({}));
           throw new Error(errBody.error?.message || `Gemini HTTP ${response.status}`);
         } catch (fetchErr) {
-          if (attempt === maxRetries) throw fetchErr;
+          if (fetchErr && fetchErr.name === 'AbortError') {
+            if (attempt === maxRetries) throw new Error(`Gemini (${model}) phản hồi quá chậm (>${Math.round(timeoutMs / 1000)}s)`);
+          } else if (attempt === maxRetries) {
+            throw fetchErr;
+          }
           await new Promise(r => setTimeout(r, delay));
           delay *= 2;
+        } finally {
+          clearTimeout(timer);
         }
       }
     }
@@ -2107,27 +2311,37 @@ ${stockLines}
       if (useSearch) {
         geminiBody.tools = [{ googleSearch: {} }];
       }
-
-      const model = (appData.ai && appData.ai.model) || 'gemini-2.5-flash';
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const resp = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(geminiBody)
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        throw new Error(data.error?.message || `Gemini API HTTP ${resp.status}`);
+      if (payload.responseMimeType) {
+        geminiBody.generationConfig = { responseMimeType: payload.responseMimeType };
       }
-      const candidate = data.candidates?.[0];
-      const text = candidate?.content?.parts?.[0]?.text || '';
-      const chunks = candidate?.groundingMetadata?.groundingChunks || [];
-      const sources = chunks.map(c => ({ uri: c?.web?.uri || '', title: c?.web?.title || '' })).filter(s => s.uri && s.title);
-      return { ok: true, text, sources, engine: `Gemini Client (${model})` };
+
+      const model = payload.modelOverride || (appData.ai && appData.ai.model) || 'gemini-2.5-flash-lite';
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), payload.timeoutMs || 22000);
+      try {
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(geminiBody),
+          signal: controller.signal
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          throw new Error(data.error?.message || `Gemini API HTTP ${resp.status}`);
+        }
+        const candidate = data.candidates?.[0];
+        const text = (candidate?.content?.parts || []).map(p => p.text || '').filter(Boolean).join('\n');
+        const chunks = candidate?.groundingMetadata?.groundingChunks || [];
+        const sources = chunks.map(c => ({ uri: c?.web?.uri || '', title: c?.web?.title || '' })).filter(s => s.uri && s.title);
+        return { ok: true, text, sources, engine: `Gemini Client (${model})` };
+      } finally {
+        clearTimeout(timer);
+      }
     }
 
-    async function callServerAi(payload, maxRetries = 2) {
-      let delay = 1000;
+    async function callServerAi(payload, maxRetries = 1) {
+      let delay = 700;
       const preferredProvider = payload?.preferredProvider || (appData.ai && appData.ai.primary) || 'auto';
       const apiKey = (appData.ai && appData.ai.key) || '';
       const thirdPartyKeys = { ...(appData.ai && appData.ai.thirdPartyKeys) };
@@ -2136,19 +2350,26 @@ ${stockLines}
           if (appData.ai.others[k]?.key) thirdPartyKeys[k] = appData.ai.others[k].key;
         });
       }
-      const bodyPayload = { ...payload, preferredProvider, apiKey, thirdPartyKeys };
+      const modelOverride = payload?.modelOverride || (preferredProvider === 'gemini' ? (appData.ai && appData.ai.model) : undefined);
+      const bodyPayload = { ...payload, ...(modelOverride ? { modelOverride } : {}), preferredProvider, apiKey, thirdPartyKeys };
+      const timeoutMs = payload?.timeoutMs || 25000;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
           const response = await fetch('/api/ai/generate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(bodyPayload)
+            body: JSON.stringify(bodyPayload),
+            signal: controller.signal
           });
           const data = await response.json().catch(() => ({}));
           if (response.ok && data.ok) {
+            serverApiStatus = true;
             return data;
           }
           if ((response.status === 404 || response.status === 405) && (!payload?.preferredProvider || payload.preferredProvider === 'gemini' || payload.preferredProvider === 'auto')) {
+            serverApiStatus = false;
             return await clientSideGeminiFallback(payload);
           }
           if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
@@ -2166,10 +2387,15 @@ ${stockLines}
                 throw clientErr;
               }
             }
+            if (fetchErr && fetchErr.name === 'AbortError') {
+              throw new Error(`Máy chủ AI phản hồi quá chậm (>${Math.round(timeoutMs / 1000)}s)`);
+            }
             throw fetchErr;
           }
           await new Promise(r => setTimeout(r, delay));
           delay *= 2;
+        } finally {
+          clearTimeout(timer);
         }
       }
     }
@@ -2267,21 +2493,78 @@ ${stockLines}
     }
 
     // ---- AI: cài đặt, ngữ cảnh đầy đủ, lưu lịch sử chat, markdown ----
+    function syncGeminiModelUi(modelsList) {
+      const sel = $('ai-model-select');
+      const inp = $('ai-model');
+      const cur = (appData.ai && appData.ai.model) || 'gemini-2.5-flash-lite';
+      const baseList = Array.isArray(modelsList) && modelsList.length ? modelsList : (AI_MODELS.gemini || []);
+      const combined = Array.from(new Set([
+        'gemini-flash-lite-latest',
+        'gemini-2.5-flash-lite',
+        'gemini-2.5-flash',
+        'gemini-2.0-flash',
+        ...baseList
+      ].filter(Boolean)));
+      if (sel) {
+        const hasCur = combined.includes(cur);
+        sel.innerHTML = combined.map(m => {
+          const hint = /flash-lite/i.test(m) ? ' (Nhanh nhất)' : /2\.5-flash$/i.test(m) ? ' (Cân bằng)' : /pro/i.test(m) ? ' (Sâu)' : '';
+          return `<option value="${escHtml(m)}">${escHtml(m + hint)}</option>`;
+        }).join('') + '<option value="__custom__">Nhập tên model khác...</option>';
+        sel.value = hasCur ? cur : '__custom__';
+        if (inp) {
+          inp.value = cur;
+          inp.classList.toggle('hidden', hasCur);
+        }
+      } else if (inp) {
+        inp.value = cur;
+      }
+    }
+
+    window.onGeminiModelSelectChange = function (val) {
+      const inp = $('ai-model');
+      if (val === '__custom__') {
+        if (inp) {
+          inp.classList.remove('hidden');
+          inp.focus();
+        }
+        return;
+      }
+      if (inp) {
+        inp.value = val;
+        inp.classList.add('hidden');
+      }
+      saveAiSettings();
+    };
+
     window.saveAiSettings = function () {
       if ($('ai-key')) appData.ai.key = $('ai-key').value.trim();
-      if ($('ai-model')) appData.ai.model = $('ai-model').value.trim() || 'gemini-2.5-flash';
+      const sel = $('ai-model-select');
+      const inp = $('ai-model');
+      if (sel && sel.value && sel.value !== '__custom__') {
+        appData.ai.model = sel.value;
+        if (inp) inp.value = sel.value;
+      } else if (inp) {
+        appData.ai.model = inp.value.trim() || 'gemini-2.5-flash-lite';
+      }
+      if ($('ai-use-search')) {
+        appData.ai.useSearch = Boolean($('ai-use-search').checked);
+      }
+      advFailedHash = null;
       saveData(true);
       updateAiSheetBackupStatus();
     };
     window.loadGeminiModels = async function () {
       saveAiSettings();
-      if (!appData.ai.key) return showToast('Vui lòng nhập Gemini API key trước đã', 'error');
+      if (!appData.ai.key && !(await detectServerApi())) {
+        return showToast('Vui lòng nhập Gemini API key trước đã', 'error');
+      }
       try {
         const ids = await geminiModelIds();
-        const dl = $('ai-model-list');
-        if (dl && ids.length) {
-          dl.innerHTML = ids.map(m => `<option value="${m}">`).join('');
-          showToast(`Đã tìm thấy ${ids.length} model Gemini khả dụng!`, 'success');
+        if (ids.length) {
+          AI_MODELS.gemini = ids;
+          syncGeminiModelUi(ids);
+          showToast(`Đã tải ${ids.length} model Gemini vào danh sách chọn!`, 'success');
         }
       } catch (e) {
         showToast('Không lấy được danh sách model: ' + errText(e), 'error');
@@ -2653,6 +2936,11 @@ function prices_(tk){
         return;
       }
 
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const msg = 'Đang Offline — cần kết nối mạng để AI đọc Google Sheet hoặc phân tích tài liệu.';
+        if (statusEl) { statusEl.classList.remove('hidden'); statusEl.textContent = '⚠ ' + msg; }
+        return showToast(msg, 'error');
+      }
       if (statusEl) {
         statusEl.classList.remove('hidden');
         statusEl.textContent = hasFile
@@ -2665,6 +2953,14 @@ function prices_(tk){
       if (btn) btn.disabled = true;
 
       try {
+        const thirdPartyKeys = { ...(appData.ai && appData.ai.thirdPartyKeys) };
+        if (appData.ai && appData.ai.others) {
+          Object.keys(appData.ai.others).forEach(k => {
+            if (appData.ai.others[k]?.key) thirdPartyKeys[k] = appData.ai.others[k].key;
+          });
+        }
+        const primaryProv = (appData.ai && appData.ai.primary) || 'auto';
+        const primCfg = primaryProv !== 'gemini' && primaryProv !== 'auto' ? aiCfg(primaryProv) : null;
         const resp = await fetch('/api/stocks/parse-sheet', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2675,13 +2971,17 @@ function prices_(tk){
             fileName: isRawOrFile && hasFile ? pendingStockFile.name : '',
             fileMimeType: isRawOrFile && hasFile ? pendingStockFile.mimeType : '',
             fileBase64: isRawOrFile && hasFile ? pendingStockFile.base64 : '',
-            preferredProvider: (appData.ai && appData.ai.primary) || 'auto',
-            apiKey: (appData.ai && appData.ai.key) || ''
+            preferredProvider: primaryProv,
+            apiKey: (appData.ai && appData.ai.key) || '',
+            thirdPartyKeys,
+            modelOverride: primaryProv === 'gemini' ? (appData.ai && appData.ai.model) : (primCfg && primCfg.model) || '',
+            customBase: (primCfg && primCfg.base) || '',
+            customKey: (primCfg && primCfg.key) || ''
           })
         });
-        const data = await resp.json();
+        const data = await resp.json().catch(() => ({}));
         if (!resp.ok || !data.ok) {
-          throw new Error(data.error || 'Không thể phân tích dữ liệu');
+          throw new Error(data.error || `Không thể phân tích dữ liệu (HTTP ${resp.status})`);
         }
 
         const positions = Array.isArray(data.openPositions) ? data.openPositions : [];
@@ -2831,8 +3131,9 @@ function prices_(tk){
     // ---- Nhiều AI + tự chuyển khi hết lượt (Gemini, OpenRouter, DeepSeek, Groq, Anthropic, ChatGPT...) ----
     const escHtml = t => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const AI_MODELS = {
-      gemini: ['gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-pro'],
+      gemini: ['gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-pro'],
       openrouter: [
+        'openrouter/free',
         'google/gemini-2.0-flash-exp:free',
         'meta-llama/llama-3.3-70b-instruct:free',
         'qwen/qwen-2.5-72b-instruct:free',
@@ -2842,16 +3143,17 @@ function prices_(tk){
         'openai/gpt-4o-mini'
       ],
       deepseek: ['deepseek-chat', 'deepseek-reasoner'],
-      groq: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768', 'gemma2-9b-it'],
-      cerebras: ['llama-3.3-70b', 'llama-3.1-8b'],
-      openai: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'o3-mini', 'gpt-3.5-turbo'],
-      anthropic: ['claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022', 'claude-3-opus-20240229'],
+      groq: ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile', 'qwen/qwen3-32b', 'gemma2-9b-it'],
+      cerebras: ['llama3.1-8b', 'llama-3.3-70b', 'gpt-oss-120b', 'qwen-3-32b'],
+      openai: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o', 'o3-mini'],
+      anthropic: ['claude-3-5-haiku-20241022', 'claude-3-5-sonnet-20241022', 'claude-sonnet-4-5'],
       mistral: ['mistral-small-latest', 'mistral-medium-latest', 'mistral-large-latest', 'open-mistral-7b'],
-      nvidia: ['meta/llama-3.3-70b-instruct', 'nvidia/nemotron-4-340b-instruct', 'mistralai/mistral-large-2-instruct'],
-      xai: ['grok-3-mini-fast', 'grok-2-latest', 'grok-beta'],
+      nvidia: ['meta/llama-3.3-70b-instruct', 'mistralai/mistral-large-2-instruct', 'nvidia/nemotron-4-340b-instruct'],
+      xai: ['grok-3-mini-fast', 'grok-3-fast', 'grok-2-latest'],
       together: ['meta-llama/Llama-3.3-70B-Instruct-Turbo', 'mistralai/Mixtral-8x7B-Instruct-v0.1', 'deepseek-ai/DeepSeek-V3'],
-      nas_freellmapi: ['gpt-4o-mini', 'gemini-2.5-flash', 'deepseek-chat', 'llama-3.3-70b-versatile', 'auto']
+      nas_freellmapi: ['auto', 'gpt-4o-mini', 'gemini-2.5-flash-lite', 'deepseek-chat', 'llama-3.3-70b-versatile']
     };
+    const CORS_BLOCKED_DIRECT = new Set(['deepseek', 'nvidia', 'xai', 'together', 'openai', 'anthropic']);
     const isLocalOrLanUrl = u => {
       try {
         const h = new URL(String(u || '')).hostname.toLowerCase();
@@ -2861,27 +3163,36 @@ function prices_(tk){
         return false;
       }
     };
+    const isMixedContentBlocked = baseUrl => (
+      typeof window !== 'undefined' &&
+      window.location.protocol === 'https:' &&
+      /^http:\/\//i.test(String(baseUrl || '').trim())
+    );
     const lanBlockedError = baseUrl => {
       const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(baseUrl || '');
       if (isLocalhost) {
-        return new Error('App điện thoại không gọi được ' + baseUrl + ' (localhost là chính điện thoại, không phải NAS). Hãy đổi Base URL sang link HTTPS (Cloudflare Tunnel hoặc Synology Reverse Proxy trỏ về 192.168.22.32:3001).');
+        return new Error('App điện thoại không gọi được ' + baseUrl + ' (localhost là chính điện thoại, không phải NAS). Hãy đổi Base URL sang link HTTPS (Cloudflare Tunnel hoặc Synology Reverse Proxy trỏ về NAS).');
       }
-      if (typeof window !== 'undefined' && window.location.protocol === 'https:' && /^http:\/\//i.test(baseUrl || '')) {
-        return new Error('App điện thoại mở qua HTTPS bị iOS/Android chặn gọi HTTP nội bộ (' + baseUrl + ') do Mixed Content. Để dùng trên điện thoại, hãy bật HTTPS cho FreeLLMAPI qua Cloudflare Tunnel hoặc Synology Reverse Proxy và điền link https://.../v1 vào Base URL.');
+      if (isMixedContentBlocked(baseUrl)) {
+        return new Error('App mở qua HTTPS bị trình duyệt điện thoại (iOS/Android) chặn gọi HTTP (' + baseUrl + ') do Mixed Content. Hãy đổi sang link https://.../v1 (qua Cloudflare Tunnel hoặc Synology Reverse Proxy).');
       }
-      return new Error('Không kết nối được tới ' + baseUrl + ' — kiểm tra NAS Synology/FreeLLMAPI đang bật cổng 3001, cùng mạng WiFi/LAN và đã bật CORS.');
+      return new Error('Không kết nối được tới ' + baseUrl + ' — kiểm tra server đang bật, cùng mạng WiFi/LAN và đã bật CORS.');
     };
-    const errText = e => (e instanceof TypeError) ? 'Không kết nối được (trình duyệt chặn CORS hoặc mất mạng)' : String(e && e.message ? e.message : e).slice(0, 360);
+    const errText = e => {
+      if (e instanceof TypeError) return 'Không kết nối được (bị chặn CORS hoặc mất mạng)';
+      if (e && e.name === 'AbortError') return 'Hết thời gian chờ (quá chậm)';
+      return String(e && e.message ? e.message : e).slice(0, 360);
+    };
     const errMsg = x => x && typeof x === 'object' ? (x.message || JSON.stringify(x)) : (x || '');
 
     const AI_OTHERS = [
-      { id: 'nas_freellmapi', name: 'NAS Synology (FreeLLMAPI)', base: 'http://192.168.22.32:3001/v1', model: '', custom: true, localLan: true },
+      { id: 'nas_freellmapi', name: 'NAS Synology (FreeLLMAPI)', base: 'http://192.168.22.32:3001/v1', model: 'auto', custom: true, localLan: true },
       { id: 'openai', name: 'ChatGPT (OpenAI)', base: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-      { id: 'anthropic', name: 'Claude (Anthropic)', model: 'claude-3-5-sonnet-20241022' },
+      { id: 'anthropic', name: 'Claude (Anthropic)', model: 'claude-3-5-haiku-20241022' },
       { id: 'deepseek', name: 'DeepSeek', base: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
-      { id: 'groq', name: 'Groq (free)', base: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
-      { id: 'cerebras', name: 'Cerebras (free)', base: 'https://api.cerebras.ai/v1', model: 'llama-3.3-70b' },
-      { id: 'openrouter', name: 'OpenRouter (free)', base: 'https://openrouter.ai/api/v1', model: 'google/gemini-2.0-flash-exp:free' },
+      { id: 'groq', name: 'Groq (free)', base: 'https://api.groq.com/openai/v1', model: 'llama-3.1-8b-instant' },
+      { id: 'cerebras', name: 'Cerebras (free)', base: 'https://api.cerebras.ai/v1', model: 'llama3.1-8b' },
+      { id: 'openrouter', name: 'OpenRouter (free)', base: 'https://openrouter.ai/api/v1', model: 'openrouter/free' },
       { id: 'mistral', name: 'Mistral (free)', base: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
       { id: 'nvidia', name: 'NVIDIA NIM (free)', base: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.3-70b-instruct' },
       { id: 'xai', name: 'Grok (xAI)', base: 'https://api.x.ai/v1', model: 'grok-3-mini-fast' },
@@ -2903,23 +3214,91 @@ function prices_(tk){
       return a.others[id];
     }
 
+    function updateProviderModelOptions(id, ids) {
+      const sel = document.querySelector(`[data-ai-sel="${id}"]`);
+      const inp = document.querySelector(`[data-ai="${id}.model"]`);
+      const meta = AI_OTHERS.find(x => x.id === id);
+      const cur = (aiCfg(id).model || (meta && meta.model) || '').trim();
+      const pool = Array.from(new Set([...(ids || []), ...(AI_MODELS[id] || []), (meta && meta.model) || ''].filter(Boolean)));
+      if (!sel) return;
+      const hasCur = cur && pool.includes(cur);
+      sel.innerHTML = pool.map(m => `<option value="${escHtml(m)}">${escHtml(m)}</option>`).join('') +
+        '<option value="__custom__">Nhập tên model khác...</option>';
+      sel.value = hasCur ? cur : (cur ? '__custom__' : (pool[0] || '__custom__'));
+      if (inp) {
+        inp.value = cur || (pool[0] || '');
+        inp.classList.toggle('hidden', sel.value !== '__custom__');
+      }
+    }
+
+    window.onOtherAiModelSelect = function (id, val) {
+      const inp = document.querySelector(`[data-ai="${id}.model"]`);
+      if (val === '__custom__') {
+        if (inp) {
+          inp.classList.remove('hidden');
+          inp.focus();
+        }
+        return;
+      }
+      if (inp) {
+        inp.value = val;
+        inp.classList.add('hidden');
+      }
+      saveOtherAi();
+    };
+
+    window.loadOtherAiModels = async function (id) {
+      const out = $('ai-test-' + id);
+      if (out) {
+        out.textContent = 'Đang tải danh sách model...';
+        out.className = 'text-[11px] font-semibold text-slate-500';
+      }
+      try {
+        const ids = await listModels(id);
+        if (ids.length) {
+          AI_MODELS[id] = ids;
+          updateProviderModelOptions(id, ids);
+          if (out) {
+            out.textContent = `✓ Đã nạp ${ids.length} model vào danh sách chọn`;
+            out.className = 'text-[11px] font-semibold text-emerald-600 dark:text-emerald-400';
+          }
+          showToast(`Đã tải ${ids.length} model cho ${id.toUpperCase()}`);
+        }
+      } catch (e) {
+        if (out) {
+          out.textContent = '✗ ' + errText(e);
+          out.className = 'text-[11px] font-semibold text-rose-600 dark:text-rose-400';
+        }
+      }
+    };
+
     function renderOtherAi() {
       const box = $('ai-others');
       if (!box) return;
-      const cls = 'px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs';
+      const cls = 'w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs';
       box.innerHTML = AI_OTHERS.map(p => {
         const c = aiCfg(p.id);
         const baseVal = c.base || p.base || '';
-        return `<div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-slate-100/60 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-700/60">
+        const modelVal = (c.model || p.model || '').trim();
+        const pool = Array.from(new Set([...(AI_MODELS[p.id] || []), p.model || ''].filter(Boolean)));
+        const hasModelInPool = modelVal && pool.includes(modelVal);
+        const selVal = hasModelInPool ? modelVal : (modelVal ? '__custom__' : (pool[0] || '__custom__'));
+        return `<div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-3 rounded-xl bg-slate-100/60 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-700/60">
           <span class="sm:col-span-3 font-semibold text-slate-800 dark:text-slate-100 text-xs">${escHtml(p.name)}</span>
           <input type="password" data-ai="${p.id}.key" value="${escHtml(c.key || '')}" placeholder="${p.localLan ? 'API key (freellmapi-...)' : 'API key'}" class="sm:col-span-4 ${cls}" />
-          ${p.custom ? `<input data-ai="${p.id}.base" value="${escHtml(baseVal)}" placeholder="${p.localLan ? 'http://192.168.22.32:3001/v1' : 'Base URL (vd https://api.groq.com/openai/v1)'}" class="sm:col-span-3 ${cls}" />` : ''}
-          <input data-ai="${p.id}.model" list="ai-ml-${p.id}" onfocus="this.dataset.v=this.value;this.value=''" onblur="if(!this.value)this.value=this.dataset.v||''" value="${escHtml(c.model || '')}" placeholder="Model (${p.model ? 'mặc định ' + p.model : 'bấm Test để tự tìm'})" class="${p.custom ? 'sm:col-span-2' : 'sm:col-span-5'} ${cls}" />
-          <datalist id="ai-ml-${p.id}">${(AI_MODELS[p.id] || []).map(m => `<option value="${escHtml(m)}">`).join('')}</datalist>
+          ${p.custom ? `<input data-ai="${p.id}.base" value="${escHtml(baseVal)}" placeholder="${p.localLan ? 'https://nas-tunnel.../v1' : 'Base URL (vd https://api.groq.com/openai/v1)'}" class="sm:col-span-3 ${cls}" />` : ''}
+          <div class="${p.custom ? 'sm:col-span-2' : 'sm:col-span-5'} space-y-1.5">
+            <select data-ai-sel="${p.id}" onchange="onOtherAiModelSelect('${p.id}', this.value)" class="${cls} font-semibold">
+              ${pool.map(m => `<option value="${escHtml(m)}" ${selVal === m ? 'selected' : ''}>${escHtml(m)}</option>`).join('')}
+              <option value="__custom__" ${selVal === '__custom__' ? 'selected' : ''}>Nhập tên model khác...</option>
+            </select>
+            <input data-ai="${p.id}.model" value="${escHtml(modelVal || pool[0] || '')}" placeholder="Tên model tùy chỉnh" class="${cls} ${selVal === '__custom__' ? '' : 'hidden'}" />
+          </div>
           <div class="sm:col-span-12 flex flex-wrap items-center gap-2 pt-1">
-            <button type="button" onclick="testProvider('${p.id}')" class="px-3 py-1 rounded-lg font-semibold bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white transition text-xs">Test</button>
+            <button type="button" onclick="testProvider('${p.id}')" class="min-h-[40px] px-3.5 py-1.5 rounded-xl font-semibold bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white transition text-xs">Test</button>
+            <button type="button" onclick="loadOtherAiModels('${p.id}')" class="min-h-[40px] px-3 py-1.5 rounded-xl font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-xs">Tải DS model</button>
             <span id="ai-test-${p.id}" class="text-[11px] text-slate-400">Chưa test</span>
-            ${p.localLan ? `<span class="text-[10px] text-amber-600 dark:text-amber-400">Dùng cho điện thoại (iOS/Android HTTPS): trình duyệt di động chặn gọi trực tiếp http://192.168... hay http://localhost. Hãy tạo link HTTPS cho 192.168.22.32:3001 bằng Cloudflare Tunnel hoặc Synology Reverse Proxy rồi điền https://.../v1 vào Base URL.</span>` : ''}
+            ${p.localLan ? `<span class="text-[10px] text-amber-600 dark:text-amber-400 leading-snug">Lưu ý điện thoại (HTTPS): trình duyệt di động chặn link <code>http://</code> nội bộ (Mixed Content). Hãy dùng link <code>https://.../v1</code> qua Cloudflare Tunnel hoặc Synology Reverse Proxy.</span>` : ''}
           </div>
         </div>`;
       }).join('');
@@ -2942,10 +3321,18 @@ function prices_(tk){
     }
 
     window.saveOtherAi = function () {
-      document.querySelectorAll('#ai-others input').forEach(i => {
+      document.querySelectorAll('#ai-others input[data-ai]').forEach(i => {
         const parts = (i.dataset.ai || '').split('.');
         if (parts.length === 2) {
           const [id, f] = parts;
+          if (f === 'model') {
+            const sel = document.querySelector(`[data-ai-sel="${id}"]`);
+            if (sel && sel.value && sel.value !== '__custom__') {
+              aiCfg(id).model = sel.value;
+              i.value = sel.value;
+              return;
+            }
+          }
           aiCfg(id)[f] = i.value.trim();
         }
       });
@@ -2961,6 +3348,7 @@ function prices_(tk){
           delete appData.ai.thirdPartyKeys[p.id];
         }
       });
+      advFailedHash = null;
       saveData(true);
     };
     window.saveAiThirdPartyKeys = window.saveOtherAi;
@@ -2979,7 +3367,7 @@ function prices_(tk){
         : [p, ...ids.filter(x => x !== p)];
       return ordered.filter(id => {
         if (id === 'gemini') {
-          return Boolean(appData.ai && appData.ai.key) || true;
+          return Boolean(appData.ai && appData.ai.key && appData.ai.key.trim()) || serverApiStatus !== false;
         }
         const c = aiCfg(id);
         const meta = AI_OTHERS.find(x => x.id === id) || {};
@@ -2989,20 +3377,31 @@ function prices_(tk){
       });
     }
 
-    async function callProvider(id, system, msgs, retries, modelOverride) {
+    async function callProvider(id, system, msgs, retries, modelOverride, opts = {}) {
+      const expectJson = Boolean(opts && opts.expectJson);
+      const useSearch = Boolean(opts && opts.useSearch);
+      const timeoutMs = (opts && opts.timeoutMs) || 22000;
+
       if (id === 'gemini') {
         const gemKey = (appData.ai && appData.ai.key || '').trim();
         if (gemKey) {
-          const m = modelOverride || (appData.ai && appData.ai.model) || 'gemini-2.5-flash';
-          const r = await callGeminiWithRetry({
+          let m = modelOverride || (appData.ai && appData.ai.model) || 'gemini-2.5-flash-lite';
+          if (LEGACY_INVALID_GEMINI_MODELS.has(m)) m = 'gemini-2.5-flash-lite';
+          const gemPayload = {
             contents: msgs.map(item => ({ role: item.role === 'user' ? 'user' : 'model', parts: [{ text: item.text }] })),
-            tools: modelOverride ? undefined : [{ google_search: {} }],
             systemInstruction: system ? { parts: [{ text: system }] } : undefined
-          }, retries, m);
+          };
+          if (useSearch && !expectJson) {
+            gemPayload.tools = [{ google_search: {} }];
+          }
+          if (expectJson) {
+            gemPayload.generationConfig = { responseMimeType: 'application/json' };
+          }
+          const r = await callGeminiWithRetry(gemPayload, retries, m, timeoutMs);
           const c = r && r.candidates && r.candidates[0];
           const g = c && c.groundingMetadata;
           const ch = (g && (g.groundingChunks || g.groundingAttributions)) || [];
-          const reply = c && c.content && c.content.parts.map(p => p.text).filter(Boolean).join('\n');
+          const reply = c && c.content && (c.content.parts || []).map(p => p.text).filter(Boolean).join('\n');
           if (!reply) throw new Error('Gemini trả về phản hồi rỗng');
           return {
             name: `Gemini (${m})`,
@@ -3013,8 +3412,12 @@ function prices_(tk){
         const r = await callServerAi({
           contents: msgs.map(item => ({ role: item.role === 'user' ? 'user' : 'model', parts: [{ text: item.text }] })),
           systemInstruction: system,
-          useSearch: !modelOverride,
-          responseMimeType: modelOverride === 'json' ? 'application/json' : undefined
+          preferredProvider: 'gemini',
+          strictProvider: true,
+          modelOverride: modelOverride || (appData.ai && appData.ai.model) || 'gemini-flash-lite-latest',
+          useSearch: useSearch && !expectJson,
+          responseMimeType: expectJson ? 'application/json' : undefined,
+          timeoutMs
         }, retries);
         return { name: r.engine || 'Gemini (Server)', text: r.text, sources: r.sources || [] };
       }
@@ -3022,12 +3425,27 @@ function prices_(tk){
       const meta = AI_OTHERS.find(x => x.id === id);
       const c = aiCfg(id);
       const model = modelOverride || c.model || (meta && meta.model);
-      if (!model) throw new Error('chưa có tên model (bấm Test để tự tìm hoặc điền model cho ' + (meta ? meta.name : id) + ')');
+      if (!model) throw new Error('chưa có tên model (bấm Test hoặc Tải DS model cho ' + (meta ? meta.name : id) + ')');
       const chat = msgs.map(m => ({ role: m.role, content: m.text }));
+      const hasBackend = await detectServerApi();
 
       if (id === 'anthropic') {
         const key = c.key || (appData.ai.thirdPartyKeys && appData.ai.thirdPartyKeys.anthropic);
         if (!key) throw new Error('chưa nhập API key cho Claude');
+        if (hasBackend) {
+          const sRes = await callServerAi({
+            contents: chat.map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] })),
+            systemInstruction: system,
+            preferredProvider: 'anthropic',
+            strictProvider: true,
+            modelOverride: model,
+            customKey: key,
+            timeoutMs
+          }, 0);
+          if (sRes && sRes.text) return { name: sRes.engine || meta.name, text: sRes.text, sources: [] };
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
           const r = await fetch('https://api.anthropic.com/v1/messages', {
             method: 'POST',
@@ -3037,31 +3455,16 @@ function prices_(tk){
               'anthropic-version': '2023-06-01',
               'anthropic-dangerous-direct-browser-access': 'true'
             },
-            body: JSON.stringify({ model, max_tokens: 2048, system, messages: chat })
+            body: JSON.stringify({ model, max_tokens: 2048, system, messages: chat }),
+            signal: controller.signal
           });
-          const j = await r.json();
+          const j = await r.json().catch(() => ({}));
           if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + ((j.error && j.error.message) || ''));
           const text = (j.content || []).map(x => x.text || '').join('');
           if (!text) throw new Error('Phản hồi rỗng');
           return { name: meta.name + ` (${model})`, text, sources: [] };
-        } catch (browserErr) {
-          let proxyErr = null;
-          try {
-            const sRes = await callServerAi({
-              contents: chat.map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] })),
-              systemInstruction: system,
-              preferredProvider: 'anthropic',
-              modelOverride: model,
-              customKey: key
-            }, 0);
-            if (sRes && sRes.text) return { name: sRes.engine || meta.name, text: sRes.text, sources: [] };
-          } catch (sErr) {
-            proxyErr = sErr;
-          }
-          if (proxyErr && proxyErr.message && !/failed to fetch/i.test(proxyErr.message)) {
-            throw proxyErr;
-          }
-          throw browserErr;
+        } finally {
+          clearTimeout(timer);
         }
       }
 
@@ -3070,6 +3473,31 @@ function prices_(tk){
       const baseUrl = (c.base || (meta && meta.base) || '').replace(/\/$/, '');
       if (!baseUrl) throw new Error('chưa có Base URL cho ' + (meta ? meta.name : id));
 
+      const isLan = isLocalOrLanUrl(baseUrl);
+      const appOnLan = typeof window !== 'undefined' && isLocalOrLanUrl(window.location.origin);
+
+      // On HTTPS mobile/web, http:// endpoints are blocked by Mixed Content in browser
+      if (isMixedContentBlocked(baseUrl)) {
+        throw lanBlockedError(baseUrl);
+      }
+
+      // Skip doomed direct CORS roundtrip when backend proxy exists and provider blocks browser CORS
+      if (hasBackend && !isLan && CORS_BLOCKED_DIRECT.has(id)) {
+        const sRes = await callServerAi({
+          contents: chat.map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] })),
+          systemInstruction: system,
+          preferredProvider: id,
+          strictProvider: true,
+          modelOverride: model,
+          customBase: baseUrl,
+          customKey: key,
+          timeoutMs
+        }, 0);
+        if (sRes && sRes.text) return { name: sRes.engine || (meta ? meta.name : id), text: sRes.text, sources: [] };
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const directHeaders = {
           'Content-Type': 'application/json',
@@ -3079,51 +3507,65 @@ function prices_(tk){
           directHeaders['HTTP-Referer'] = 'https://devic.wealth';
           directHeaders['X-Title'] = 'DEVIC Wealth AI';
         }
-        const r = await fetch(baseUrl + '/chat/completions', {
+        const reqBody = {
+          model,
+          messages: [{ role: 'system', content: system }, ...chat]
+        };
+        if (expectJson) {
+          reqBody.response_format = { type: 'json_object' };
+        }
+        let r = await fetch(baseUrl + '/chat/completions', {
           method: 'POST',
           headers: directHeaders,
-          body: JSON.stringify({
-            model,
-            messages: [{ role: 'system', content: system }, ...chat]
-          })
+          body: JSON.stringify(reqBody),
+          signal: controller.signal
         });
-        const j = await r.json();
+        if (!r.ok && expectJson && r.status === 400) {
+          delete reqBody.response_format;
+          r = await fetch(baseUrl + '/chat/completions', {
+            method: 'POST',
+            headers: directHeaders,
+            body: JSON.stringify(reqBody),
+            signal: controller.signal
+          });
+        }
+        const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + ((j.error && j.error.message) || ''));
         const text = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
         if (!text) throw new Error('Phản hồi rỗng');
         return { name: (meta ? meta.name : id) + ` (${model})`, text, sources: [] };
       } catch (directErr) {
-        const isLan = isLocalOrLanUrl(baseUrl);
-        const appOnLan = typeof window !== 'undefined' && isLocalOrLanUrl(window.location.origin);
         if (isLan && !appOnLan) {
           if (directErr instanceof TypeError) {
             throw lanBlockedError(baseUrl);
           }
           throw directErr;
         }
-        let proxyErr = null;
-        try {
-          const sRes = await callServerAi({
-            contents: chat.map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] })),
-            systemInstruction: system,
-            preferredProvider: id,
-            modelOverride: model,
-            customBase: baseUrl,
-            customKey: key
-          }, 0);
-          if (sRes && sRes.text) return { name: sRes.engine || (meta ? meta.name : id), text: sRes.text, sources: [] };
-        } catch (sErr) {
-          proxyErr = sErr;
+        if (hasBackend) {
+          try {
+            const sRes = await callServerAi({
+              contents: chat.map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] })),
+              systemInstruction: system,
+              preferredProvider: id,
+              strictProvider: true,
+              modelOverride: model,
+              customBase: baseUrl,
+              customKey: key,
+              timeoutMs
+            }, 0);
+            if (sRes && sRes.text) return { name: sRes.engine || (meta ? meta.name : id), text: sRes.text, sources: [] };
+          } catch (sErr) {
+            if (sErr && sErr.message && !/failed to fetch/i.test(sErr.message)) {
+              throw sErr;
+            }
+          }
         }
-        if (proxyErr && proxyErr.message) {
-          if (/HTTP (404|405)/.test(proxyErr.message)) {
-            throw new Error((meta ? meta.name : id) + ' chặn CORS trực tiếp từ trình duyệt và host tĩnh hiện tại chưa có Worker/Functions proxy (' + proxyErr.message + '). Hãy dùng Gemini, Mistral, Groq, OpenRouter, DeepSeek hoặc bật Pages Functions/_worker.js.');
-          }
-          if (!/failed to fetch/i.test(proxyErr.message)) {
-            throw proxyErr;
-          }
+        if (directErr instanceof TypeError && !hasBackend) {
+          throw new Error((meta ? meta.name : id) + ' bị trình duyệt chặn CORS hoặc không có kết nối proxy. Hãy dùng Gemini, Groq, Cerebras, OpenRouter hoặc Mistral.');
         }
         throw directErr;
+      } finally {
+        clearTimeout(timer);
       }
     }
 
@@ -3134,7 +3576,7 @@ function prices_(tk){
         aiChatHistory.push({
           role: 'assistant',
           isError: true,
-          text: 'Ứng dụng đang ở chế độ Offline nên chưa thể gọi AI trực tuyến. Mọi dữ liệu tài sản, giao dịch và cổ tức bạn nhập vẫn được lưu an toàn trong IndexedDB.'
+          text: 'Ứng dụng đang ở chế độ Offline nên chưa thể gọi AI trực tuyến. Hãy kiểm tra WiFi/4G rồi gửi lại; mọi dữ liệu bạn nhập vẫn được lưu an toàn trong IndexedDB.'
         });
         renderAiChatMessages();
         return;
@@ -3143,23 +3585,27 @@ function prices_(tk){
       renderAiChatMessages();
 
       const today = new Date().toLocaleDateString('vi-VN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-      const system = `Bạn là Cố Vấn Tài Chính Cá Nhân & Quản Lý Danh Mục chuyên sâu của DEVIC Wealth tại Việt Nam. Hôm nay: ${today}.\n\nDữ liệu thực tế của khách:\n${buildPortfolioContextSummary()}\n\nNguyên tắc: trả lời trực diện, đúng trọng tâm; tính cụ thể số tiền VNĐ cho từng lớp tài sản/mã dựa trên tỷ trọng hiện tại; đối chiếu Tháp tài sản 4 tầng; ưu tiên mã cổ tức A+/A Core (QNS, IDC, TLG, NTP) để lấp tháng trống nếu có. Nếu có Google Search thì tra thị trường mới nhất. Không hứa hẹn lợi nhuận.`;
-      const msgs = aiChatHistory.slice(-10).filter(m => !m.isError);
+      const system = `Bạn là Cố Vấn Tài Chính Cá Nhân & Quản Lý Danh Mục DEVIC Wealth tại Việt Nam. Hôm nay: ${today}.\n\nDữ liệu thực tế của khách:\n${buildPortfolioContextSummary()}\n\nNguyên tắc: trả lời súc tích, đúng trọng tâm; tính cụ thể số tiền VNĐ cho từng lớp tài sản/mã; đối chiếu Tháp tài sản 4 tầng; ưu tiên mã cổ tức A+/A Core nếu có. Không hứa hẹn lợi nhuận.`;
+      const msgs = aiChatHistory.slice(-8).filter(m => !m.isError);
       while (msgs.length && msgs[0].role !== 'user') msgs.shift();
 
+      const useSearch = Boolean(appData.ai && appData.ai.useSearch);
       const chain = aiChain();
       const fails = [];
       try {
         if (!chain.length) {
-          throw new Error('Chưa có API key nào — vui lòng điền ít nhất 1 AI trong khung Cài đặt phía trên ô chat.');
+          throw new Error('Chưa có API key nào — hãy nhập Gemini hoặc AI dự phòng ở phần Cài đặt phía trên ô chat.');
         }
         for (const id of chain) {
           try {
-            const r = await callProvider(id, system, msgs, chain.length > 1 ? 0 : 2);
+            const t0 = Date.now();
+            const r = await callProvider(id, system, msgs, chain.length > 1 ? 0 : 1, undefined, { useSearch, timeoutMs: 22000 });
             if (!r.text) throw new Error('phản hồi rỗng');
+            const ms = Date.now() - t0;
+            const speedBadge = ms < 1500 ? `⚡ ${(ms / 1000).toFixed(1)}s` : `${(ms / 1000).toFixed(1)}s`;
             const replyText = r.name && (!/^Gemini/i.test(r.name) || fails.length > 0)
-              ? `${r.text}\n\n🔁 Trả lời bởi ${r.name}${fails.length ? ` (${fails.join('; ')})` : ''}`
-              : r.text;
+              ? `${r.text}\n\n🔁 Trả lời bởi ${r.name} (${speedBadge})${fails.length ? ` • Fallback từ: ${fails.join('; ')}` : ''}`
+              : `${r.text}\n\n_${r.name || 'AI'} • ${speedBadge}_`;
             aiChatHistory.push({ role: 'assistant', text: replyText, sources: r.sources || [] });
             return;
           } catch (e) {
@@ -3276,7 +3722,7 @@ function prices_(tk){
           }
         } catch {}
       }
-      return AI_MODELS.gemini || ['gemini-2.5-flash', 'gemini-3.5-flash-lite'];
+      return AI_MODELS.gemini || ['gemini-2.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.5-flash'];
     }
 
     function pickCandidates(id, ids) {
@@ -3286,7 +3732,7 @@ function prices_(tk){
         const free = l.filter(m => /:free$/.test(m));
         if (free.length) l = free;
       }
-      const pref = m => /llama-3|gpt-oss|qwen|mistral|gemma|deepseek|claude|grok|nemotron/i.test(m) ? 1 : 0;
+      const pref = m => /flash-lite|8b-instant|llama3\.1-8b|llama-3|gpt-oss|qwen|mistral|gemma|deepseek|claude|grok|nemotron/i.test(m) ? 1 : 0;
       return l.sort((a, b) => pref(b) - pref(a)).slice(0, 5);
     }
 
@@ -3303,6 +3749,9 @@ function prices_(tk){
       if (!c.key) return set('Chưa nhập API key', false);
       const effBase = c.base || (meta && meta.base) || '';
       if (meta && meta.custom && !effBase) return set('Chưa nhập Base URL', false);
+      if (effBase && isMixedContentBlocked(effBase)) {
+        return set('✗ ' + lanBlockedError(effBase).message, false);
+      }
       set('Đang test...');
 
       let ids = [];
@@ -3318,11 +3767,8 @@ function prices_(tk){
       }
       if (ids.length) {
         AI_MODELS[id] = ids;
-      }
-
-      const dl = $(id === 'gemini' ? 'ai-model-list' : 'ai-ml-' + id);
-      if (dl && ids.length) {
-        dl.innerHTML = ids.map(m => `<option value="${escHtml(m)}">`).join('');
+        if (id === 'gemini') syncGeminiModelUi(ids);
+        else updateProviderModelOptions(id, ids);
       }
 
       if (listErr && meta && meta.localLan && /Mixed Content|nội bộ|NAS Synology/i.test(listErr.message || '')) {
@@ -3330,7 +3776,7 @@ function prices_(tk){
       }
 
       const model = id === 'gemini'
-        ? (appData.ai.model || 'gemini-2.5-flash')
+        ? (appData.ai.model || 'gemini-2.5-flash-lite')
         : (c.model || (meta && meta.model) || (ids[0] || ''));
 
       const cands = id === 'gemini'
@@ -3347,20 +3793,19 @@ function prices_(tk){
       for (const m of tries) {
         try {
           const t0 = Date.now();
-          const r = await callProvider(id, 'Trả lời cực ngắn.', [{ role: 'user', text: 'Trả lời đúng 1 từ: OK' }], 0, m);
+          const r = await callProvider(id, 'Trả lời cực ngắn.', [{ role: 'user', text: 'Trả lời đúng 1 từ: OK' }], 0, m, { timeoutMs: 10000, useSearch: false });
           if (!r.text) throw new Error('phản hồi rỗng');
           if (m !== model) {
             if (id === 'gemini') {
               appData.ai.model = m;
-              if ($('ai-model')) $('ai-model').value = m;
+              syncGeminiModelUi();
             } else {
               aiCfg(id).model = m;
-              const inp = document.querySelector(`[data-ai="${id}.model"]`);
-              if (inp) inp.value = m;
+              updateProviderModelOptions(id, AI_MODELS[id]);
             }
             saveData(true);
           }
-          return set(`✓ Dùng được • model ${m} • ${Date.now() - t0}ms`, true);
+          return set(`✓ Dùng được • ${m} • ${Date.now() - t0}ms`, true);
         } catch (e) {
           last = m + ': ' + errText(e);
           if (/HTTP (401|403)|Mixed Content|nội bộ|NAS Synology/i.test(e.message || '')) break;
@@ -3368,6 +3813,143 @@ function prices_(tk){
       }
       if (id === 'gemini') appData.ai.model = model;
       set((/429/.test(last) ? '✗ Key đúng nhưng hết lượt/credit (429) — ' : '✗ ') + last, false);
+    };
+
+    window.selectBenchmarkAi = function (id, model, label, ms) {
+      appData.ai.primary = id;
+      if (id === 'gemini') {
+        appData.ai.model = model;
+        syncGeminiModelUi();
+      } else {
+        aiCfg(id).model = model;
+        updateProviderModelOptions(id, AI_MODELS[id]);
+      }
+      if ($('ai-primary')) $('ai-primary').value = id;
+      saveData(true);
+      const statusEl = $('ai-fastest-status');
+      if (statusEl) statusEl.textContent = `✓ Đang chọn: ${label} (${model}) • ${ms}ms`;
+      document.querySelectorAll('#ai-speed-pills [data-speed-choice]').forEach(btn => {
+        const active = btn.getAttribute('data-speed-choice') === `${id}::${model}`;
+        btn.className = 'min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition border ' + (active
+          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-400');
+      });
+      showToast(`Đã chuyển sang ${label} (${model})`);
+    };
+
+    window.benchmarkAndPickFastestAi = async function () {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return showToast('Đang Offline — cần có mạng để đo tốc độ phản hồi AI.', 'error');
+      }
+      saveAiSettings();
+      saveOtherAi();
+      const btn = $('btn-ai-fastest');
+      const statusEl = $('ai-fastest-status');
+      const pillsEl = $('ai-speed-pills');
+      if (btn) btn.disabled = true;
+      if (statusEl) statusEl.textContent = '⏳ Đang đo tốc độ song song các AI đã nhập key...';
+      if (pillsEl) { pillsEl.classList.add('hidden'); pillsEl.innerHTML = ''; }
+
+      const probes = [];
+      const gemKey = (appData.ai && appData.ai.key || '').trim();
+      const hasBackend = await detectServerApi();
+      if (gemKey || hasBackend) {
+        const gemModels = Array.from(new Set([
+          'gemini-flash-lite-latest',
+          'gemini-2.5-flash-lite',
+          (appData.ai && appData.ai.model) || 'gemini-flash-lite-latest'
+        ].filter(m => m && !LEGACY_INVALID_GEMINI_MODELS.has(m)))).slice(0, 3);
+        for (const m of gemModels) {
+          probes.push({ id: 'gemini', label: 'Gemini', model: m });
+        }
+      }
+
+      for (const meta of AI_OTHERS) {
+        const c = aiCfg(meta.id);
+        const key = (c.key || (appData.ai.thirdPartyKeys && appData.ai.thirdPartyKeys[meta.id]) || '').trim();
+        const base = (c.base || meta.base || '').trim();
+        if (!key || (meta.custom && !base)) continue;
+        if (base && isMixedContentBlocked(base)) continue;
+        const fastDefault = (AI_MODELS[meta.id] && AI_MODELS[meta.id][0]) || meta.model;
+        const chosen = Array.from(new Set([c.model, fastDefault, meta.model].filter(Boolean))).slice(0, 2);
+        for (const m of chosen) {
+          probes.push({ id: meta.id, label: meta.name, model: m });
+        }
+      }
+
+      if (!probes.length) {
+        if (btn) btn.disabled = false;
+        if (statusEl) statusEl.textContent = 'Chưa có AI nào được nhập key (hoặc chỉ có link http:// bị HTTPS chặn).';
+        return showToast('Hãy nhập ít nhất 1 API key AI (Gemini, Groq, Cerebras, OpenRouter...) trước.', 'error');
+      }
+
+      try {
+        const results = await Promise.all(probes.map(async (p) => {
+          const t0 = Date.now();
+          try {
+            const r = await callProvider(
+              p.id,
+              'Trả lời đúng 1 từ: OK',
+              [{ role: 'user', text: 'OK' }],
+              0,
+              p.model,
+              { timeoutMs: 7500, useSearch: false }
+            );
+            if (!r || !r.text) throw new Error('empty');
+            return { ...p, ok: true, ms: Date.now() - t0 };
+          } catch (e) {
+            return { ...p, ok: false, ms: Date.now() - t0, err: errText(e) };
+          }
+        }));
+
+        const okList = results.filter(x => x.ok).sort((a, b) => a.ms - b.ms);
+        if (!okList.length) {
+          const sampleErr = results[0] ? results[0].err : 'Không kết nối được';
+          if (statusEl) statusEl.textContent = '✗ Không AI nào phản hồi (' + sampleErr.slice(0, 70) + ')';
+          return showToast('Không AI nào phản hồi: ' + sampleErr, 'error');
+        }
+
+        const best = okList[0];
+        appData.ai.primary = best.id;
+        if (best.id === 'gemini') {
+          appData.ai.model = best.model;
+          syncGeminiModelUi();
+        } else {
+          aiCfg(best.id).model = best.model;
+          updateProviderModelOptions(best.id, AI_MODELS[best.id]);
+        }
+        if ($('ai-primary')) $('ai-primary').value = best.id;
+        saveData(true);
+
+        if (pillsEl) {
+          const deduped = [];
+          const seenId = new Set();
+          for (const item of okList) {
+            const key = `${item.id}::${item.model}`;
+            if (!seenId.has(key)) {
+              seenId.add(key);
+              deduped.push(item);
+            }
+          }
+          pillsEl.innerHTML = deduped.slice(0, 5).map((item, idx) => {
+            const active = idx === 0;
+            const cls = active
+              ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-400';
+            return `<button type="button" data-speed-choice="${escHtml(item.id + '::' + item.model)}" onclick="selectBenchmarkAi('${escHtml(item.id)}','${escHtml(item.model)}','${escHtml(item.label)}',${item.ms})" class="min-h-[36px] px-2.5 py-1.5 rounded-xl text-[11px] font-semibold transition border ${cls}">
+              ${idx === 0 ? '⚡ ' : ''}${escHtml(item.label.replace(/ \(free\)| \(OpenAI-compatible\)/g, ''))} · <span class="font-mono">${escHtml(item.model)}</span> (${item.ms}ms)
+            </button>`;
+          }).join('');
+          pillsEl.classList.remove('hidden');
+        }
+
+        const summary = `⚡ Nhanh nhất: ${best.label} (${best.model}) • ${best.ms}ms`;
+        if (statusEl) statusEl.textContent = summary;
+        const top3 = okList.slice(0, 3).map((x, idx) => `${idx + 1}. ${x.label} (${x.model}): ${x.ms}ms`).join(' | ');
+        showToast(`Đã chọn ${best.label} (${best.model}) — ${best.ms}ms! Top: ${top3}`, 'success');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     };
 
     window.testAllProviders = async function () {
@@ -3386,7 +3968,8 @@ function prices_(tk){
 
     function initExtras() {
       if ($('ai-key')) $('ai-key').value = appData.ai.key || '';
-      if ($('ai-model')) $('ai-model').value = appData.ai.model || '';
+      if ($('ai-use-search')) $('ai-use-search').checked = Boolean(appData.ai && appData.ai.useSearch);
+      syncGeminiModelUi();
       renderOtherAi();
       if ($('ai-primary')) $('ai-primary').value = (appData.ai && appData.ai.primary) || 'gemini';
       if ($('sync-url')) $('sync-url').value = appData.sync.url || '';
@@ -3533,7 +4116,7 @@ function prices_(tk){
       return b;
     }
     function setAdvBar(txt, btn = true) {
-      advBar().innerHTML = `<span>${escHtml(txt)}</span>` + (btn ? '<button type="button" onclick="renderAdvisorReport(true)" class="px-2 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/60 transition">↻ Cập nhật báo cáo bằng AI</button>' : '');
+      advBar().innerHTML = `<span>${escHtml(txt)}</span>` + (btn ? '<button type="button" onclick="renderAdvisorReport(true)" class="min-h-[36px] px-3 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/60 transition">↻ Cập nhật báo cáo bằng AI</button>' : '');
     }
     function paintReport(r, note) {
       const li = (c, t) => `<li class="flex items-start gap-2"><span class="${c} font-bold">•</span><span>${formatChatMarkdown(t)}</span></li>`;
@@ -3558,6 +4141,13 @@ function prices_(tk){
         paintReport(localReport(), 'Hãy nhập tài sản hoặc danh mục cổ phiếu trước khi yêu cầu AI chẩn đoán.');
         return;
       }
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const old = appData.advisorReport;
+        old ? paintReport(old, 'Đang Offline — hiển thị báo cáo gần nhất đã lưu trên thiết bị.')
+            : paintReport(localReport(), 'Đang Offline — hiển thị báo cáo tự tính từ dữ liệu cục bộ.');
+        if (isManual) showToast('Đang Offline — cần kết nối mạng để AI tạo báo cáo mới.', 'info');
+        return;
+      }
       advGenerating = true;
       const hash = advisorHash();
       setAdvBar('⏳ AI đang phân tích dữ liệu mới nhất...', false);
@@ -3570,7 +4160,7 @@ function prices_(tk){
         let r = null, lastErr = null;
         for (const id of chain) {
           try {
-            r = await callProvider(id, system, [{ role: 'user', text: 'Lập báo cáo chẩn đoán theo dữ liệu mới nhất, chỉ trả JSON.' }], 1, 'json');
+            r = await callProvider(id, system, [{ role: 'user', text: 'Lập báo cáo chẩn đoán theo dữ liệu mới nhất, chỉ trả JSON.' }], chain.length > 1 ? 0 : 1, undefined, { expectJson: true, useSearch: false, timeoutMs: 22000 });
             if (r && r.text) break;
           } catch (err) {
             lastErr = err;
@@ -3656,23 +4246,28 @@ function prices_(tk){
       const isBuy = t.status === 'OPEN', fr = t.broker === 'VPS' ? 0.002 : 0.0003, seed = isSeedTrade(t);
       const [d, m, y] = (t.date || '').split('/'), iso = y ? `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}` : '';
       const price = isBuy ? Math.round(t.buyPrice / (1 + fr)) : t.sellPrice;
-      const inp = 'w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700';
+      const inp = 'w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 mt-1';
       const o = document.createElement('div'); o.id = 'trade-edit-overlay';
-      o.className = 'fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50';
-      o.innerHTML = `<div class="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-5 space-y-3 text-xs max-h-[90vh] overflow-y-auto">
-        <h3 class="font-bold text-base text-slate-900 dark:text-white">Sửa lệnh giao dịch</h3>
-        <div class="grid grid-cols-2 gap-3">
-          <label class="font-semibold">Loại lệnh<select id="te-type" onchange="document.getElementById('te-buy-wrap').style.display=this.value==='SELL'?'':'none'" class="${inp}"><option value="BUY" ${isBuy ? 'selected' : ''}>MUA</option><option value="SELL" ${isBuy ? '' : 'selected'}>BÁN / CẮT LỖ</option></select></label>
-          <label class="font-semibold">Sàn<select id="te-broker" class="${inp}"><option ${t.broker === 'VPS' ? 'selected' : ''}>VPS</option><option ${t.broker === 'TCBS' ? 'selected' : ''}>TCBS</option>${['VPS', 'TCBS'].includes(t.broker) ? '' : `<option selected>${escHtml(t.broker)}</option>`}</select></label>
-          <label class="font-semibold">Mã CP<input id="te-ticker" value="${escHtml(t.ticker)}" class="${inp} uppercase font-bold" /></label>
-          <label class="font-semibold">Ngày<input id="te-date" type="date" value="${iso}" class="${inp}" /></label>
-          <label class="font-semibold">Giá khớp (đ)<input id="te-price" type="number" min="1" value="${price}" class="${inp} num" /></label>
-          <label class="font-semibold">Khối lượng<input id="te-qty" type="number" min="1" value="${t.qty}" class="${inp} num" /></label>
-          <label id="te-buy-wrap" class="font-semibold col-span-2" style="display:${isBuy ? 'none' : ''}">Giá vốn của lệnh bán (đ)<input id="te-buy" type="number" min="0" value="${isBuy ? '' : t.buyPrice}" class="${inp} num" /></label>
-          <label class="font-semibold col-span-2">Ghi chú & bài học<input id="te-note" value="${escHtml(t.note)}" class="${inp}" /></label>
+      o.className = 'fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm';
+      o.innerHTML = `<div class="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl flex flex-col max-h-[90dvh] overflow-hidden text-xs">
+        <div class="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 shrink-0">
+          <h3 class="font-bold text-base text-slate-900 dark:text-white">Sửa lệnh giao dịch</h3>
+          <button type="button" onclick="closeTradeEdit()" aria-label="Đóng" class="w-11 h-11 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold text-base">✕</button>
         </div>
-        <label class="flex items-start gap-2 font-semibold"><input id="te-affect" type="checkbox" ${seed ? '' : 'checked'} class="mt-0.5 accent-emerald-600" /><span>Cập nhật cả danh mục đang giữ (khối lượng, giá vốn) theo lệnh đã sửa<br><span class="font-normal text-slate-400">${seed ? 'Đây là lệnh lịch sử nên mặc định chỉ sửa nhật ký.' : 'Lệnh do bạn nhập trong app nên mặc định hoàn tác rồi áp dụng lại lên danh mục.'}</span></span></label>
-        <div class="flex justify-end gap-2 pt-1"><button type="button" onclick="closeTradeEdit()" class="px-4 py-2 rounded-xl font-semibold border border-slate-200 dark:border-slate-700">Hủy</button><button type="button" onclick="saveTradeEdit(${idx})" class="px-4 py-2 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Lưu thay đổi</button></div></div>`;
+        <div class="p-4 sm:p-5 overflow-y-auto flex-1 space-y-3">
+          <div class="grid grid-cols-2 gap-3">
+            <label class="font-semibold">Loại lệnh<select id="te-type" onchange="document.getElementById('te-buy-wrap').style.display=this.value==='SELL'?'':'none'" class="${inp}"><option value="BUY" ${isBuy ? 'selected' : ''}>MUA</option><option value="SELL" ${isBuy ? '' : 'selected'}>BÁN / CẮT LỖ</option></select></label>
+            <label class="font-semibold">Sàn<select id="te-broker" class="${inp}"><option ${t.broker === 'VPS' ? 'selected' : ''}>VPS</option><option ${t.broker === 'TCBS' ? 'selected' : ''}>TCBS</option>${['VPS', 'TCBS'].includes(t.broker) ? '' : `<option selected>${escHtml(t.broker)}</option>`}</select></label>
+            <label class="font-semibold">Mã CP<input id="te-ticker" autocapitalize="characters" autocorrect="off" spellcheck="false" value="${escHtml(t.ticker)}" class="${inp} uppercase font-bold" /></label>
+            <label class="font-semibold">Ngày<input id="te-date" type="date" value="${iso}" class="${inp}" /></label>
+            <label class="font-semibold">Giá khớp (đ)<input id="te-price" type="number" inputmode="numeric" min="1" value="${price}" class="${inp} num" /></label>
+            <label class="font-semibold">Khối lượng<input id="te-qty" type="number" inputmode="numeric" min="1" value="${t.qty}" class="${inp} num" /></label>
+            <label id="te-buy-wrap" class="font-semibold col-span-2" style="display:${isBuy ? 'none' : ''}">Giá vốn của lệnh bán (đ)<input id="te-buy" type="number" inputmode="numeric" min="0" value="${isBuy ? '' : t.buyPrice}" class="${inp} num" /></label>
+            <label class="font-semibold col-span-2">Ghi chú &amp; bài học<input id="te-note" value="${escHtml(t.note)}" class="${inp}" /></label>
+          </div>
+          <label class="flex items-start gap-2.5 font-semibold min-h-[44px] cursor-pointer"><input id="te-affect" type="checkbox" ${seed ? '' : 'checked'} class="mt-0.5 w-5 h-5 accent-emerald-600 shrink-0" /><span>Cập nhật cả danh mục đang giữ (khối lượng, giá vốn) theo lệnh đã sửa<br><span class="font-normal text-slate-400">${seed ? 'Đây là lệnh lịch sử nên mặc định chỉ sửa nhật ký.' : 'Lệnh do bạn nhập trong app nên mặc định hoàn tác rồi áp dụng lại lên danh mục.'}</span></span></label>
+        </div>
+        <div class="px-4 sm:px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2 shrink-0 bg-white dark:bg-slate-900"><button type="button" onclick="closeTradeEdit()" class="min-h-[44px] px-4 py-2 rounded-xl font-semibold border border-slate-200 dark:border-slate-700">Hủy</button><button type="button" onclick="saveTradeEdit(${idx})" class="min-h-[44px] px-5 py-2 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Lưu thay đổi</button></div></div>`;
       document.body.appendChild(o);
     };
     window.saveTradeEdit = function (idx) {
@@ -3692,15 +4287,43 @@ function prices_(tk){
       closeTradeEdit(); saveData(); renderStocksSection(); showToast('Đã cập nhật lệnh ' + entry.ticker);
     };
     function renderTradeLog() {
-      const filter = ($('trade-filter-select') || {}).value || 'ALL', tbody = $('trade-log-tbody'); if (!tbody) return;
+      const filter = ($('trade-filter-select') || {}).value || 'ALL', tbody = $('trade-log-tbody'), mob = $('trade-log-mobile');
       const rows = appData.tradeLog.map((t, i) => ({ t, i })).filter(x => filter === 'ALL' || x.t.status === filter);
+      const emptyTradeMsg = 'Chưa có giao dịch nào được ghi nhận.';
+      if (mob) {
+        mob.innerHTML = rows.length
+          ? rows.map(({ t, i }) => {
+              const pc = t.netPnl > 0 ? 'text-emerald-600 dark:text-emerald-400' : t.netPnl < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400';
+              return `<div class="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between gap-2 text-xs">
+                <div class="min-w-0 flex-1 space-y-1">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="font-extrabold text-sm text-slate-900 dark:text-white">${escHtml(t.ticker)}</span>
+                    <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">${escHtml(t.broker)}</span>
+                    <span class="num text-[11px] text-slate-500">${escHtml(t.date)}</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
+                    <span class="num font-semibold">KL: ${t.qty.toLocaleString('vi-VN')}</span>
+                    <span class="num text-slate-500">Mua: ${t.buyPrice.toLocaleString('vi-VN')}${t.sellPrice > 0 ? ' → Bán: ' + t.sellPrice.toLocaleString('vi-VN') : ''}</span>
+                    <span class="num font-bold ${pc}">${t.netPnl !== 0 ? (t.netPnl > 0 ? '+' : '') + formatVND(t.netPnl) : 'Đang giữ'}</span>
+                  </div>
+                  ${t.note ? `<div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${escHtml(t.note)}</div>` : ''}
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" onclick="openTradeEdit(${i})" aria-label="Sửa lệnh ${escHtml(t.ticker)}" class="w-10 h-10 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 hover:text-emerald-600">✎</button>
+                  <button type="button" onclick="deleteTrade(${i})" aria-label="Xóa lệnh ${escHtml(t.ticker)}" class="w-10 h-10 inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 hover:text-rose-600">🗑</button>
+                </div>
+              </div>`;
+            }).join('')
+          : `<div class="py-5 px-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 text-center text-xs text-slate-400">${emptyTradeMsg}</div>`;
+      }
+      if (!tbody) return;
       if (!rows.length) {
-        tbody.innerHTML = '<tr><td colspan="9" class="py-6 px-3 text-center text-xs text-slate-400">Chưa có giao dịch nào được ghi nhận.</td></tr>';
+        tbody.innerHTML = `<tr><td colspan="9" class="py-6 px-3 text-center text-xs text-slate-400">${emptyTradeMsg}</td></tr>`;
         return;
       }
       tbody.innerHTML = rows.map(({ t, i }) => {
         const pc = t.netPnl > 0 ? 'text-emerald-600 dark:text-emerald-400' : t.netPnl < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400';
-        return `<tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"><td class="num py-2.5 px-2.5 text-slate-500">${t.date}</td><td class="py-2.5 px-2.5 font-semibold">${t.broker}</td><td class="py-2.5 px-2.5 font-extrabold">${t.ticker}</td><td class="num py-2.5 px-2.5 text-right">${t.qty.toLocaleString('vi-VN')}</td><td class="num py-2.5 px-2.5 text-right">${t.buyPrice.toLocaleString('vi-VN')}</td><td class="num py-2.5 px-2.5 text-right">${t.sellPrice > 0 ? t.sellPrice.toLocaleString('vi-VN') : '—'}</td><td class="num py-2.5 px-2.5 text-right font-bold ${pc}">${t.netPnl !== 0 ? (t.netPnl > 0 ? '+' : '') + formatVND(t.netPnl) : 'Đang giữ'}</td><td class="py-2.5 px-2.5 text-xs text-slate-500 dark:text-slate-400">${escHtml(t.note)}</td><td class="py-2.5 px-2.5 whitespace-nowrap text-right"><button type="button" onclick="openTradeEdit(${i})" title="Sửa lệnh" class="px-1.5 text-slate-400 hover:text-emerald-600">✎</button><button type="button" onclick="deleteTrade(${i})" title="Xóa lệnh" class="px-1.5 text-slate-400 hover:text-rose-600">🗑</button></td></tr>`;
+        return `<tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"><td class="num py-2.5 px-2.5 text-slate-500">${escHtml(t.date)}</td><td class="py-2.5 px-2.5 font-semibold">${escHtml(t.broker)}</td><td class="py-2.5 px-2.5 font-extrabold">${escHtml(t.ticker)}</td><td class="num py-2.5 px-2.5 text-right">${t.qty.toLocaleString('vi-VN')}</td><td class="num py-2.5 px-2.5 text-right">${t.buyPrice.toLocaleString('vi-VN')}</td><td class="num py-2.5 px-2.5 text-right">${t.sellPrice > 0 ? t.sellPrice.toLocaleString('vi-VN') : '—'}</td><td class="num py-2.5 px-2.5 text-right font-bold ${pc}">${t.netPnl !== 0 ? (t.netPnl > 0 ? '+' : '') + formatVND(t.netPnl) : 'Đang giữ'}</td><td class="py-2.5 px-2.5 text-xs text-slate-500 dark:text-slate-400">${escHtml(t.note)}</td><td class="py-2.5 px-2.5 whitespace-nowrap text-right"><button type="button" onclick="openTradeEdit(${i})" title="Sửa lệnh" class="px-1.5 text-slate-400 hover:text-emerald-600">✎</button><button type="button" onclick="deleteTrade(${i})" title="Xóa lệnh" class="px-1.5 text-slate-400 hover:text-rose-600">🗑</button></td></tr>`;
       }).join('');
     }
     window.renderTradeLog = renderTradeLog;
@@ -3834,9 +4457,9 @@ function prices_(tk){
               <div class="font-bold text-slate-800 dark:text-slate-100">${escHtml(b.label)}</div>
               <div class="text-[11px] text-slate-500 dark:text-slate-400">${dt} • ${b.counts.monthlyAssets} tháng • ${b.counts.openPositions} mã • ${b.counts.tradeLog} lệnh</div>
             </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button type="button" onclick="downloadLocalSnapshot('${b.id}')" class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800">Tải JSON</button>
-              <button type="button" onclick="restoreLocalSnapshot('${b.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Khôi phục</button>
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" onclick="downloadLocalSnapshot('${b.id}')" class="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800">Tải JSON</button>
+              <button type="button" onclick="restoreLocalSnapshot('${b.id}')" class="min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Khôi phục</button>
             </div>
           </div>
         `;
@@ -3862,6 +4485,7 @@ function prices_(tk){
       syncEngine = new OfflineSyncEngine({
         getAppData: () => appData,
         applySyncedAppData: async (nextData) => {
+          advFailedHash = null;
           appData = normalizeLoaded(ensureRecordIds(nextData));
           mirrorStateToLocalStorage(appData, aiChatHistory);
           await persistOfflineState(appData, aiChatHistory);
@@ -3895,6 +4519,21 @@ function prices_(tk){
           }
         });
       }
+
+      void detectServerApi();
+
+      let lastW = window.innerWidth;
+      let resizeTimer = null;
+      window.addEventListener('resize', () => {
+        if (Math.abs(window.innerWidth - lastW) < 40) return;
+        lastW = window.innerWidth;
+        if (resizeTimer) clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          renderNetWorthTrendChart();
+          renderStocksSection();
+          renderDividendsSection();
+        }, 200);
+      });
 
       window.addEventListener('pagehide', () => {
         mirrorStateToLocalStorage(appData, aiChatHistory);

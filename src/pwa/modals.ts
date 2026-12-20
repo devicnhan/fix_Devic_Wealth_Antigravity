@@ -29,12 +29,12 @@ export function showPwaConfirmModal(opts: {
       : 'bg-emerald-600 hover:bg-emerald-700 text-white';
 
     overlay.innerHTML = `
-      <div class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4">
+      <div class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4 max-h-[90dvh] overflow-y-auto">
         <h3 class="font-bold text-base text-slate-900 dark:text-white">${escapeHtml(opts.title)}</h3>
         <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">${escapeHtml(opts.message)}</p>
-        <div class="flex justify-end gap-2 pt-1">
-          <button type="button" data-action="cancel" class="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">${escapeHtml(opts.cancelText || 'Hủy')}</button>
-          <button type="button" data-action="confirm" class="px-4 py-2 rounded-xl text-xs font-semibold ${btnColor}">${escapeHtml(opts.confirmText || 'Xác nhận')}</button>
+        <div class="flex flex-wrap justify-end gap-2 pt-1">
+          <button type="button" data-action="cancel" class="min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">${escapeHtml(opts.cancelText || 'Hủy')}</button>
+          <button type="button" data-action="confirm" class="min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold ${btnColor}">${escapeHtml(opts.confirmText || 'Xác nhận')}</button>
         </div>
       </div>
     `;
@@ -67,15 +67,15 @@ export function showPwaPromptModal(opts: {
     overlay.className = 'fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm';
 
     overlay.innerHTML = `
-      <form class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4">
+      <form class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4 max-h-[90dvh] overflow-y-auto">
         <h3 class="font-bold text-base text-slate-900 dark:text-white">${escapeHtml(opts.title)}</h3>
         <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">
           ${escapeHtml(opts.label)}
-          <input id="pwa-prompt-input" type="text" value="${escapeHtml(opts.defaultValue || '')}" placeholder="${escapeHtml(opts.placeholder || '')}" class="mt-1.5 w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          <input id="pwa-prompt-input" type="text" value="${escapeHtml(opts.defaultValue || '')}" placeholder="${escapeHtml(opts.placeholder || '')}" class="mt-1.5 w-full min-h-[44px] px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500" />
         </label>
         <div class="flex justify-end gap-2">
-          <button type="button" data-action="cancel" class="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">Hủy</button>
-          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Tiếp tục</button>
+          <button type="button" data-action="cancel" class="min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">Hủy</button>
+          <button type="submit" class="min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Tiếp tục</button>
         </div>
       </form>
     `;
@@ -115,8 +115,8 @@ export function showConflictResolutionModal(
       : 'Chưa ghi';
 
     overlay.innerHTML = `
-      <div class="w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 shadow-2xl p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-        <div class="flex items-start gap-3">
+      <div class="w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex items-start gap-3 shrink-0">
           <div class="p-2.5 rounded-xl bg-amber-100 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400 shrink-0">
             <span class="font-extrabold text-sm">!</span>
           </div>
@@ -128,31 +128,33 @@ export function showConflictResolutionModal(
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
-            <div class="font-bold text-emerald-600 dark:text-emerald-400">Bản trên thiết bị này</div>
-            <div class="mt-1 text-slate-500">Cập nhật: ${escapeHtml(locDate)}</div>
-            <div class="mt-0.5 font-semibold">${report.localData.monthlyAssets.length} tháng • ${report.localData.openPositions.length} mã • ${report.localData.tradeLog.length} lệnh</div>
+        <div class="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+              <div class="font-bold text-emerald-600 dark:text-emerald-400">Bản trên thiết bị này</div>
+              <div class="mt-1 text-slate-500">Cập nhật: ${escapeHtml(locDate)}</div>
+              <div class="mt-0.5 font-semibold">${report.localData.monthlyAssets.length} tháng • ${report.localData.openPositions.length} mã • ${report.localData.tradeLog.length} lệnh</div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+              <div class="font-bold text-blue-600 dark:text-blue-400">Bản trên Google Sheet</div>
+              <div class="mt-1 text-slate-500">Cập nhật: ${escapeHtml(remDate)}</div>
+              <div class="mt-0.5 font-semibold">${report.remoteData.monthlyAssets.length} tháng • ${report.remoteData.openPositions.length} mã • ${report.remoteData.tradeLog.length} lệnh</div>
+            </div>
           </div>
-          <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
-            <div class="font-bold text-blue-600 dark:text-blue-400">Bản trên Google Sheet</div>
-            <div class="mt-1 text-slate-500">Cập nhật: ${escapeHtml(remDate)}</div>
-            <div class="mt-0.5 font-semibold">${report.remoteData.monthlyAssets.length} tháng • ${report.remoteData.openPositions.length} mã • ${report.remoteData.tradeLog.length} lệnh</div>
+
+          <div class="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 text-xs space-y-1">
+            <div class="font-bold text-amber-800 dark:text-amber-300">Tóm tắt điểm khác biệt:</div>
+            <ul class="list-disc ml-4 text-slate-600 dark:text-slate-300 space-y-0.5">
+              ${report.summary.diffs.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}
+            </ul>
           </div>
         </div>
 
-        <div class="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 text-xs space-y-1">
-          <div class="font-bold text-amber-800 dark:text-amber-300">Tóm tắt điểm khác biệt:</div>
-          <ul class="list-disc ml-4 text-slate-600 dark:text-slate-300 space-y-0.5">
-            ${report.summary.diffs.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}
-          </ul>
-        </div>
-
-        <div class="flex flex-col sm:flex-row sm:justify-end gap-2 pt-1 text-xs">
-          <button type="button" data-choice="cancel" class="px-3.5 py-2.5 rounded-xl font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">Để sau</button>
-          <button type="button" data-choice="use_remote" class="px-3.5 py-2.5 rounded-xl font-semibold bg-blue-600 hover:bg-blue-700 text-white">Tải bản Sheet (vẫn giữ sao lưu máy)</button>
-          <button type="button" data-choice="keep_local" class="px-3.5 py-2.5 rounded-xl font-semibold bg-slate-800 hover:bg-slate-700 text-white">Giữ bản máy & Đẩy lên Sheet</button>
-          <button type="button" data-choice="merge" class="px-3.5 py-2.5 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Gộp thông minh 2 bản (Khuyên dùng)</button>
+        <div class="p-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:justify-end gap-2 shrink-0 text-xs">
+          <button type="button" data-choice="cancel" class="min-h-[44px] px-3.5 py-2.5 rounded-xl font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">Để sau</button>
+          <button type="button" data-choice="use_remote" class="min-h-[44px] px-3.5 py-2.5 rounded-xl font-semibold bg-blue-600 hover:bg-blue-700 text-white">Tải bản Sheet (vẫn giữ sao lưu máy)</button>
+          <button type="button" data-choice="keep_local" class="min-h-[44px] px-3.5 py-2.5 rounded-xl font-semibold bg-slate-800 hover:bg-slate-700 text-white">Giữ bản máy & Đẩy lên Sheet</button>
+          <button type="button" data-choice="merge" class="min-h-[44px] px-3.5 py-2.5 rounded-xl font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Gộp thông minh 2 bản (Khuyên dùng)</button>
         </div>
       </div>
     `;
@@ -197,9 +199,9 @@ export function showImportBackupConfirmModal(validation: ImportValidationResult)
         <p class="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 p-3 rounded-xl border border-amber-200 dark:border-amber-900">
           Dữ liệu hiện tại trên máy sẽ được <strong>tự động sao lưu một bản dự phòng</strong> trước khi thay thế bằng file này. Cấu hình API key & URL Google Sheet được giữ nguyên.
         </p>
-        <div class="flex justify-end gap-2">
-          <button type="button" data-action="cancel" class="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">Hủy</button>
-          <button type="button" data-action="confirm" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Sao lưu bản cũ & Khôi phục ngay</button>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" data-action="cancel" class="min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">Hủy</button>
+          <button type="button" data-action="confirm" class="min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Sao lưu bản cũ & Khôi phục ngay</button>
         </div>
       </div>
     `;
@@ -223,10 +225,10 @@ export function showIosInstallGuideModal(): void {
   overlay.className = 'fixed inset-0 z-[130] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm';
 
   overlay.innerHTML = `
-    <div class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4">
+    <div class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4 max-h-[90dvh] overflow-y-auto">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
         <h3 class="font-bold text-base text-slate-900 dark:text-white">Cài DEVIC Wealth lên iPhone / Mac Safari</h3>
-        <button type="button" data-close class="px-2 py-1 rounded-lg text-slate-400 hover:text-slate-600 text-sm font-bold">✕</button>
+        <button type="button" data-close aria-label="Đóng" class="w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 text-base font-bold">✕</button>
       </div>
       <ol class="list-decimal ml-5 space-y-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
         <li>Mở đúng địa chỉ app bằng trình duyệt <strong>Safari</strong> trên iPhone (không dùng trình duyệt trong Zalo/Facebook).</li>
@@ -238,7 +240,7 @@ export function showIosInstallGuideModal(): void {
         Trên macOS / Windows dùng Chrome hoặc Edge: bấm biểu tượng <strong>Cài đặt (+)</strong> trên thanh địa chỉ hoặc nút <strong>Cài App</strong> trên thanh tiêu đề.
       </div>
       <div class="flex justify-end">
-        <button type="button" data-close class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Đã hiểu</button>
+        <button type="button" data-close class="min-h-[44px] px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">Đã hiểu</button>
       </div>
     </div>
   `;

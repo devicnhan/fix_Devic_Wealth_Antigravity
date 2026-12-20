@@ -63,7 +63,7 @@ export function hasAnyAiCredentials(ai?: DevicAppData['ai'] | null): boolean {
 export function normalizeAiForComparison(ai?: DevicAppData['ai'] | null): Record<string, unknown> | null {
   if (!ai || ai.backupToSheet === false) return null;
   const key = (ai.key || '').trim();
-  const model = (ai.model || 'gemini-3-flash-preview').trim();
+  const model = (ai.model || 'gemini-2.5-flash-lite').trim();
   const primary = (ai.primary || 'gemini').trim();
   const othersClean: Record<string, {key?: string; base?: string; model?: string}> = {};
   if (ai.others && typeof ai.others === 'object') {
@@ -82,13 +82,15 @@ export function normalizeAiForComparison(ai?: DevicAppData['ai'] | null): Record
       }
     }
   }
-  if (!key && primary === 'gemini' && model === 'gemini-3-flash-preview' && Object.keys(othersClean).length === 0) {
+  if (!key && primary === 'gemini' && model === 'gemini-2.5-flash-lite' && Object.keys(othersClean).length === 0) {
     return null;
   }
   return {
     model,
     key,
     primary,
+    ...(ai.useSearch !== undefined ? {useSearch: Boolean(ai.useSearch)} : {}),
+    ...(ai.speedMode ? {speedMode: ai.speedMode} : {}),
     backupToSheet: true,
     others: othersClean,
   };
@@ -109,7 +111,7 @@ export function mergeAiConfig(
   preferRemote = false
 ): DevicAppData['ai'] {
   const local: DevicAppData['ai'] = {
-    model: 'gemini-3-flash-preview',
+    model: 'gemini-2.5-flash-lite',
     key: '',
     backupToSheet: true,
     ...(localAi || {}),
@@ -121,7 +123,7 @@ export function mergeAiConfig(
 
   const remote: DevicAppData['ai'] = {
     ...remoteAi,
-    model: remoteAi.model || 'gemini-3-flash-preview',
+    model: remoteAi.model || 'gemini-2.5-flash-lite',
     key: remoteAi.key || '',
     backupToSheet: remoteAi.backupToSheet !== false,
   };
@@ -134,7 +136,7 @@ export function mergeAiConfig(
   const lModel = (local.model || '').trim();
   const rModel = (remote.model || '').trim();
   const mergedModel =
-    (preferRemote ? rModel || lModel : lModel || rModel) || 'gemini-3-flash-preview';
+    (preferRemote ? rModel || lModel : lModel || rModel) || 'gemini-2.5-flash-lite';
 
   const mergedPrimary =
     (preferRemote ? remote.primary || local.primary : local.primary || remote.primary) || 'gemini';
@@ -171,6 +173,12 @@ export function mergeAiConfig(
     model: mergedModel,
     key: mergedKey,
     primary: mergedPrimary,
+    ...(local.useSearch !== undefined || remote.useSearch !== undefined
+      ? {useSearch: preferRemote ? (remote.useSearch ?? local.useSearch) : (local.useSearch ?? remote.useSearch)}
+      : {}),
+    ...(local.speedMode || remote.speedMode
+      ? {speedMode: preferRemote ? (remote.speedMode || local.speedMode) : (local.speedMode || remote.speedMode)}
+      : {}),
     backupToSheet: local.backupToSheet === false ? false : remote.backupToSheet !== false,
     ...(Object.keys(mergedOthers).length > 0 ? {others: mergedOthers} : {}),
   };

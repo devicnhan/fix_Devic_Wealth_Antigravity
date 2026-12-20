@@ -28,9 +28,9 @@ const DEFAULT_BASES = {
 
 const DEFAULT_MODELS = {
   deepseek: 'deepseek-chat',
-  groq: 'llama-3.3-70b-versatile',
-  cerebras: 'llama-3.3-70b',
-  openrouter: 'google/gemini-2.0-flash-exp:free',
+  groq: 'llama-3.1-8b-instant',
+  cerebras: 'llama3.1-8b',
+  openrouter: 'openrouter/free',
   mistral: 'mistral-small-latest',
   openai: 'gpt-4o-mini',
   nvidia: 'meta/llama-3.3-70b-instruct',
@@ -172,7 +172,7 @@ async function handleAiGenerate(request, env) {
     }
   }
 
-  async function callGemini(apiKey, model = 'gemini-2.5-flash') {
+  async function callGemini(apiKey, model = 'gemini-2.5-flash-lite') {
     const geminiBody = {};
     if (systemInstruction) {
       geminiBody.systemInstruction = { parts: [{ text: systemInstruction }] };
@@ -184,30 +184,40 @@ async function handleAiGenerate(request, env) {
     if (useSearch) {
       geminiBody.tools = [{ googleSearch: {} }];
     }
-
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(geminiBody)
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      throw new Error(`Gemini: ${data.error?.message || 'HTTP ' + resp.status}`);
+    if (body?.responseMimeType) {
+      geminiBody.generationConfig = { responseMimeType: String(body.responseMimeType) };
     }
-    const candidate = data.candidates?.[0];
-    const text = candidate?.content?.parts?.[0]?.text || '';
-    if (!text) throw new Error('Gemini: phản hồi rỗng');
-    const chunks = candidate?.groundingMetadata?.groundingChunks || [];
-    const sources = chunks.map(c => ({ uri: c?.web?.uri || '', title: c?.web?.title || '' })).filter(s => s.uri && s.title);
-    return { ok: true, text, sources, engine: `Gemini Cloudflare (${model})` };
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 35000);
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(geminiBody),
+        signal: controller.signal
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(`Gemini: ${data.error?.message || 'HTTP ' + resp.status}`);
+      }
+      const candidate = data.candidates?.[0];
+      const text = (candidate?.content?.parts || []).map(p => p.text || '').filter(Boolean).join('\n');
+      if (!text) throw new Error('Gemini: phản hồi rỗng');
+      const chunks = candidate?.groundingMetadata?.groundingChunks || [];
+      const sources = chunks.map(c => ({ uri: c?.web?.uri || '', title: c?.web?.title || '' })).filter(s => s.uri && s.title);
+      return { ok: true, text, sources, engine: `Gemini Cloudflare (${model})` };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   if (preferredProvider && preferredProvider !== 'auto') {
     if (preferredProvider === 'gemini') {
       const key = clientApiKey || env.GEMINI_API_KEY;
       if (!key) return jsonResponse({ ok: false, error: 'Chưa có Gemini API key' }, 400);
-      return jsonResponse(await callGemini(key, modelOverride || 'gemini-2.5-flash'));
+      return jsonResponse(await callGemini(key, modelOverride || 'gemini-2.5-flash-lite'));
     }
 
     if (preferredProvider === 'anthropic') {
@@ -230,7 +240,7 @@ async function handleAiGenerate(request, env) {
   let lastError = null;
   if (clientApiKey) {
     try {
-      return jsonResponse(await callGemini(clientApiKey, modelOverride || 'gemini-2.5-flash'));
+      return jsonResponse(await callGemini(clientApiKey, modelOverride || 'gemini-2.5-flash-lite'));
     } catch (gemErr) {
       lastError = gemErr;
     }
@@ -299,7 +309,9 @@ async function handleAiModels(request, env) {
   if (providerId === 'gemini') {
     const key = apiKey || env.GEMINI_API_KEY || '';
     if (!key) return jsonResponse({ ok: false, error: 'Thiếu Gemini API key' }, 400);
-    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(key)}`);
+    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(key)}`, {
+      signal: AbortSignal.timeout(8000)
+    });
     const j = await resp.json().catch(() => ({}));
     if (!resp.ok) return jsonResponse({ ok: false, error: j.error?.message || 'Lỗi Gemini' }, resp.status);
     const models = (j.models || [])
@@ -317,7 +329,8 @@ async function handleAiModels(request, env) {
       headers: {
         'x-api-key': key,
         'anthropic-version': '2023-06-01'
-      }
+      },
+      signal: AbortSignal.timeout(8000)
     });
     const j = await resp.json().catch(() => ({}));
     if (!resp.ok) return jsonResponse({ ok: false, error: j.error?.message || 'Lỗi Anthropic' }, resp.status);
@@ -336,7 +349,7 @@ async function handleAiModels(request, env) {
     headers['HTTP-Referer'] = 'https://devic.wealth';
     headers['X-Title'] = 'DEVIC Wealth AI';
   }
-  const resp = await fetch(base + '/models', { headers });
+  const resp = await fetch(base + '/models', { headers, signal: AbortSignal.timeout(7000) });
   const j = await resp.json().catch(() => ({}));
   if (!resp.ok) return jsonResponse({ ok: false, error: j.error?.message || 'HTTP ' + resp.status }, resp.status);
   const raw = (j.data || j.models || []).map(m => m.id || m.name).filter(Boolean);

@@ -205,6 +205,9 @@ export class OfflineSyncEngine {
     const appData = this.callbacks.getAppData();
     const url = appData.sync?.url?.trim();
     if (!url) throw new Error('Chưa cấu hình URL Google Apps Script');
+    if (typeof window !== 'undefined' && window.location.protocol === 'https:' && /^http:\/\//i.test(url)) {
+      throw new Error('URL Apps Script đang dùng http:// bị trình duyệt chặn (Mixed Content). Hãy dùng link https://script.google.com/.../exec.');
+    }
 
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 15000);
@@ -218,9 +221,17 @@ export class OfflineSyncEngine {
         signal: controller.signal,
       });
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+        throw new Error(`Google Apps Script trả về HTTP ${response.status} — kiểm tra lại quyền truy cập "Bất kỳ ai" khi triển khai Web App.`);
       }
       return (await response.json()) as Record<string, unknown>;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw new Error('Kết nối Google Sheet quá thời gian (15s) — kiểm tra mạng di động hoặc thử lại.');
+      }
+      if (err instanceof TypeError) {
+        throw new Error('Không kết nối được Google Apps Script (kiểm tra mạng, URL /exec hoặc quyền triển khai "Bất kỳ ai").');
+      }
+      throw err;
     } finally {
       window.clearTimeout(timeoutId);
     }
